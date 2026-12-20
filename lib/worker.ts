@@ -64,6 +64,8 @@ export type WorkerSession = Pick<
 export interface WorkerDeps {
   sync: SyncArea;
   readPage: (tabId: number, parts?: ReadParts) => Promise<PageRead>;
+  /** Has the highlighter in the tab read the page's highlights again, running it there first if it isn't. */
+  paint: (tabId: number) => Promise<void>;
   /** Sets the tab's toolbar icon and remembers it for the address. */
   showIcon: (tabId: number, address: string, state: IconState) => Promise<void>;
   /** The ways to get an image's bytes from the tab it is in. */
@@ -135,8 +137,9 @@ async function pageAt(
   tab: FromTab,
   context: SaveContext,
   readPage: WorkerDeps['readPage'],
+  selection = false,
 ): Promise<{ page: SavedPage; values: PageValues } | null> {
-  const read = await readPage(tab.tabId, { article: false, selection: false });
+  const read = await readPage(tab.tabId, { article: false, selection });
   if (!read.readable || pageOf(read.page.address) !== pageOf(tab.url)) return null;
   const canonical = URL.canParse(read.page.canonical ?? '')
     ? acceptCanonical(read.page.canonical, tab.url)
@@ -186,11 +189,11 @@ export function answerer(session: WorkerSession, deps: WorkerDeps): Answer {
       written: deps.written,
     }));
   /** The saved page the content script is in, or a refusal, since a content script writes nothing anywhere else. */
-  const savedPageAt = async (tab: FromTab | undefined) => {
+  const savedPageAt = async (tab: FromTab | undefined, selection = false) => {
     if (tab === undefined) throw new NotThisPageError();
     const marfa = await marfaOf(session);
     const context = await contextOf(marfa, deps);
-    const at = await pageAt(marfa, tab, context, deps.readPage);
+    const at = await pageAt(marfa, tab, context, deps.readPage, selection);
     return { marfa, context, at };
   };
   /** A content script's change or delete, made only to a highlight Marfa holds as one of this page's. */
@@ -244,6 +247,7 @@ export function answerer(session: WorkerSession, deps: WorkerDeps): Answer {
         const found = await findPage(marfa, request.page, context);
         await deps.showIcon(request.tabId, request.page.address, iconState(found));
         if (found.state === 'ready') return found;
+        if (found.state === 'saved') void deps.paint(request.tabId);
         const page = await readSaved(marfa, found.item.id, context.settings, context.catalog);
         return { state: found.state, page } satisfies Lookup;
       }
@@ -264,6 +268,7 @@ export function answerer(session: WorkerSession, deps: WorkerDeps): Answer {
         if (!saved.existing) await rememberType(deps.sync, saved.page.type).catch(() => undefined);
         const binned = saved.page.state === 'trashed';
         await deps.showIcon(request.tabId, request.page.address, binned ? 'ready' : 'saved');
+        void deps.paint(request.tabId);
         return saved;
       }
       case 'edit-page': {
@@ -285,6 +290,7 @@ export function answerer(session: WorkerSession, deps: WorkerDeps): Answer {
             : binPage(ready, request.id, (page) => binnedWith(ready, page));
         });
         await deps.showIcon(request.tabId, request.address, 'ready');
+        void deps.paint(request.tabId);
         return binned;
       }
       case 'restore': {
@@ -294,6 +300,7 @@ export function answerer(session: WorkerSession, deps: WorkerDeps): Answer {
           restorePage(await marfa, request.ids),
         );
         await deps.showIcon(request.tabId, request.address, 'saved');
+        void deps.paint(request.tabId);
         return restored;
       }
       case 'collections': {
@@ -336,9 +343,17 @@ export function answerer(session: WorkerSession, deps: WorkerDeps): Answer {
       case 'add-highlight': {
         const made = readNewHighlight(request.highlight);
         if (made === null) throw new NotThisPageError();
-        const { marfa, context, at } = await savedPageAt(tab);
+        const { marfa, context, at } = await savedPageAt(tab, true);
         if (at === null) throw new NotThisPageError();
-        return addHighlight(marfa, at.page, made, pageValues(at.values), context);
+        // The page sends the quote's plain text; the selection, still the quote's, gives it as Markdown.
+        const selected = at.values.selection;
+        const same =
+          selected.quote !== null &&
+          selected.quote.start === made.quote.start &&
+          selected.quote.end === made.quote.end &&
+          selected.quote.exact === made.quote.exact;
+        const text = same ? selected.text : made.text;
+        return addHighlight(marfa, at.page, { ...made, text }, pageValues(at.values), context);
       }
       case 'change-highlight': {
         const change = readHighlightChange(request.change);

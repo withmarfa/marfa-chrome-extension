@@ -195,6 +195,7 @@ describe('the worker’s messages', () => {
         sync: { get: vi.fn(() => Promise.resolve({})), set: vi.fn() },
         readPage: vi.fn(() => Promise.resolve({ readable: false as const })),
         showIcon: vi.fn(refused),
+        paint: vi.fn(refused),
         image: vi.fn(() => ({
           fetch: refused,
           inPage: refused,

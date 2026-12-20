@@ -10,10 +10,17 @@ import { Menu, menuChanged } from '../lib/menu';
 import { onHighlightCommand, onMenuClick, type MenuClickDeps } from '../lib/menu-save';
 import { fetchInPage, fetchPageResource, mayFetchInPage } from '../lib/page-fetch';
 import { canReadPage, readPage } from '../lib/page-read';
+import type { ToHighlighter } from '../lib/messages';
 import { drawPill, findTarget } from '../lib/pill';
+import {
+  HIGHLIGHTER_ID,
+  HIGHLIGHTER_SCRIPT,
+  Registration,
+  wantsOnPages,
+} from '../lib/registration';
 import { listener } from '../lib/router';
 import { Session } from '../lib/session';
-import { loadSettings } from '../lib/settings';
+import { loadOnPage, loadSettings, ON_PAGE_KEYS } from '../lib/settings';
 import { unknownTypesIn } from '../lib/types-used';
 import { uuidv7 } from '../lib/uuid';
 import { answerer, iconFor } from '../lib/worker';
@@ -45,8 +52,83 @@ export default defineBackground(() => {
     lookUp: (address) => iconFor(session, { sync, features, unknownTypes }, address),
   });
   const drafts = new Drafts(browser.storage.session);
+
+  const tell = (tabId: number, message: ToHighlighter) =>
+    browser.tabs.sendMessage(tabId, message, { frameId: 0 });
+  const runHighlighter = (tabId: number) =>
+    browser.scripting.executeScript({ target: { tabId }, files: [HIGHLIGHTER_SCRIPT] });
+  const registration = new Registration({
+    switches: async () => {
+      const [allSites, onPage] = await Promise.all([
+        browser.permissions.contains(ALL_SITES),
+        loadOnPage(sync),
+      ]);
+      return { allSites, ...onPage };
+    },
+    registered: async () =>
+      (await browser.scripting.getRegisteredContentScripts({ ids: [HIGHLIGHTER_ID] })).length > 0,
+    register: () =>
+      browser.scripting.registerContentScripts([
+        {
+          id: HIGHLIGHTER_ID,
+          js: [HIGHLIGHTER_SCRIPT],
+          matches: ['*://*/*'],
+          runAt: 'document_idle',
+          allFrames: false,
+          persistAcrossSessions: true,
+        },
+      ]),
+    unregister: () => browser.scripting.unregisterContentScripts({ ids: [HIGHLIGHTER_ID] }),
+    injectOpen: async () => {
+      const tabs = await browser.tabs.query({ url: ['*://*/*'] });
+      await Promise.all(
+        tabs.map(async (tab) => {
+          if (tab.id !== undefined && canReadPage(tab.url)) {
+            await runHighlighter(tab.id).catch(() => undefined);
+          }
+        }),
+      );
+    },
+  });
+  const keepRegistration = (options?: { injectOpen: boolean }) => {
+    void registration.keep(options).catch(() => undefined);
+  };
+  keepRegistration();
+  browser.runtime.onInstalled.addListener(() => {
+    keepRegistration({ injectOpen: true });
+  });
+  browser.permissions.onAdded.addListener(() => {
+    keepRegistration();
+  });
+  browser.permissions.onRemoved.addListener(() => {
+    keepRegistration();
+  });
+  browser.storage.onChanged.addListener((changes, area) => {
+    if (area === 'sync' && Object.keys(changes).some((key) => ON_PAGE_KEYS.includes(key))) {
+      keepRegistration();
+    }
+  });
+  /** Under `activeTab` alone, the highlighter runs in a tab only once a click, the menu or ⌃⇧H lets it. */
+  const paint = async (tabId: number) => {
+    try {
+      await tell(tabId, { kind: 'marfa-for-chrome.refresh' });
+      return;
+    } catch {
+      // No highlighter in the tab yet.
+    }
+    try {
+      const tab = await browser.tabs.get(tabId);
+      if (canReadPage(tab.url) && wantsOnPages(await loadOnPage(sync))) await runHighlighter(tabId);
+    } catch {
+      // A page the extension can't script stays as it is.
+    }
+  };
+
   browser.tabs.onUpdated.addListener((tabId, change, tab) => {
-    if (change.url !== undefined) void drafts.navigated(tabId, change.url);
+    if (change.url !== undefined) {
+      void drafts.navigated(tabId, change.url);
+      tell(tabId, { kind: 'marfa-for-chrome.navigated' }).catch(() => undefined);
+    }
     if (change.status === 'loading' || change.url !== undefined) void icons.navigated(tabId);
     if (change.status === 'complete') icons.visit(tabId, tab);
   });
@@ -69,6 +151,7 @@ export default defineBackground(() => {
     unknownTypes,
     written: new WrittenText(browser.storage.local),
     showIcon: (tabId, address, state) => icons.show(tabId, address, state),
+    paint,
     image: (tabId) => ({
       fetch: async (address) =>
         fetchPageResource(address, (await browser.tabs.get(tabId)).url ?? ''),

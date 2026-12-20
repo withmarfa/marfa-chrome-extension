@@ -28,6 +28,16 @@ function problemOf(error: unknown): Problem {
   throw error;
 }
 
+function secureTwin(origin: string): string {
+  return origin.replace(/^http:/, 'https:');
+}
+
+function reachedAt(outcome: Outcome): string | null {
+  if (outcome.kind === 'needs-access') return outcome.origin;
+  if (outcome.kind === 'connected' && outcome.status.state !== 'none') return outcome.status.origin;
+  return null;
+}
+
 async function approve(deps: FlowDeps, begin: Begin): Promise<Outcome> {
   const began = await deps.begin(begin);
   if ('needsAccess' in began) return { kind: 'needs-access', origin: began.needsAccess };
@@ -45,7 +55,11 @@ export async function connect(text: string, deps: FlowDeps): Promise<Outcome> {
   const hadBefore = await had;
   if (!(await granted)) return { kind: 'problem', problem: { kind: 'access-refused', origin } };
   try {
-    return await approve(deps, { purpose: 'connect', origin });
+    const outcome = await approve(deps, { purpose: 'connect', origin });
+    if (!hadBefore && origin.startsWith('http:') && reachedAt(outcome) === secureTwin(origin)) {
+      await deps.removeAccess(origin);
+    }
+    return outcome;
   } catch (error) {
     const problem = problemOf(error);
     if (!hadBefore && (problem.kind === 'not-marfa' || problem.kind === 'unreachable')) {

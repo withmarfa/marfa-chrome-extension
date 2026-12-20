@@ -94,6 +94,43 @@ describe('connect', () => {
     });
     expect(deps.launch).not.toHaveBeenCalled();
   });
+
+  it('gives back the http access it was just given when Marfa answers at https', async () => {
+    const { deps } = flow({
+      begin: () => Promise.resolve({ needsAccess: MARFA }),
+    });
+    expect(await connect('http://marfa.example.com', deps)).toEqual({
+      kind: 'needs-access',
+      origin: MARFA,
+    });
+    expect(deps.removeAccess).toHaveBeenCalledWith('http://marfa.example.com');
+  });
+
+  it('gives back the http access it was just given when it connected at https', async () => {
+    const { deps } = flow();
+    expect(await connect('http://marfa.example.com', deps)).toEqual({
+      kind: 'connected',
+      status: CONNECTED,
+    });
+    expect(deps.removeAccess).toHaveBeenCalledWith('http://marfa.example.com');
+  });
+
+  it('keeps http access Chrome had already given when Marfa answers at https', async () => {
+    const { deps } = flow({
+      hadAccess: () => Promise.resolve(true),
+      begin: () => Promise.resolve({ needsAccess: MARFA }),
+    });
+    await connect('http://marfa.example.com', deps);
+    expect(deps.removeAccess).not.toHaveBeenCalled();
+  });
+
+  it('keeps the http access for a Marfa that answers at http', async () => {
+    const { deps } = flow({
+      finish: () => Promise.resolve({ ...CONNECTED, origin: 'http://marfa.example.com' }),
+    });
+    await connect('http://marfa.example.com', deps);
+    expect(deps.removeAccess).not.toHaveBeenCalled();
+  });
 });
 
 describe('signInAgain', () => {

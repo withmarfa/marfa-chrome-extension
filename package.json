@@ -22,7 +22,8 @@
     "test:watch": "vitest",
     "test:e2e": "node e2e/connect.ts",
     "test:e2e:save": "node e2e/save.ts",
-    "test:e2e:popup": "node e2e/popup.ts"
+    "test:e2e:popup": "node e2e/popup.ts",
+    "test:e2e:menu": "node e2e/menu.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

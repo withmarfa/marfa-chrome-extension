@@ -18,6 +18,7 @@ import { Editor } from '../lib/edit';
 import { WrittenText } from '../lib/written';
 import { json, lookupMemory, MARFA, MemoryArea, testMarfa, type Handler } from './fakes';
 import { SHIPPED } from './fixtures/types';
+import { NO_SELECTION } from '../lib/selection';
 
 const ID = '019b2f00-0000-7000-8000-000000000001';
 const COLLECTION = '019b2f00-0000-7000-8000-00000000c011';
@@ -53,7 +54,7 @@ const PAGE: PageValues = {
   language: null,
   siteName: null,
   favicon: null,
-  selection: null,
+  selection: NO_SELECTION,
   article: { article: { markdown: 'Once upon a time.', wordCount: 4 } },
 };
 

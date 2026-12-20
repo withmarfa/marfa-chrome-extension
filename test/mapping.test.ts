@@ -314,6 +314,26 @@ describe('mapItem', () => {
     });
   });
 
+  it('keeps a highlight’s quote and context exactly as read, whitespace at their ends included', () => {
+    const { item } = mapItem({
+      kind: 'highlight',
+      settings: defaultKind('highlight'),
+      type: type('core.highlight'),
+      values: {
+        your_selection: '  It was. ',
+        anchor_exact: 'It was.',
+        anchor_prefix: 'the soil should dry out first. ',
+        anchor_suffix: '   ',
+      },
+    });
+    expect(item.properties).toEqual({
+      text: 'It was.',
+      exact: 'It was.',
+      prefix: 'the soil should dry out first. ',
+      suffix: '   ',
+    });
+  });
+
   it('leaves out a color the field does not take', () => {
     const { item, skipped } = mapItem({
       kind: 'highlight',

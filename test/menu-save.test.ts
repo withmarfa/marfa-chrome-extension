@@ -14,6 +14,7 @@ import {
 import type { PageRead } from '../lib/page-read';
 import type { PageValues } from '../lib/page-values';
 import { ProblemError } from '../lib/problems';
+import { NO_SELECTION } from '../lib/selection';
 import type { PageSaved, SavedPage } from '../lib/save';
 import { SignedOutError } from '../lib/session';
 import { DEFAULT_HIGHLIGHTS, defaultKind, type Settings } from '../lib/settings';
@@ -41,7 +42,10 @@ const PAGE: PageValues = {
   language: null,
   siteName: null,
   favicon: null,
-  selection: 'A sentence the owner selected',
+  selection: {
+    quote: { exact: 'A sentence', prefix: '', suffix: ' the owner', start: 0, end: 10 },
+    text: 'A sentence',
+  },
   article: { article: { markdown: 'The text.', wordCount: 2 } },
 };
 
@@ -114,7 +118,7 @@ describe('Save Page from the menu', () => {
     expect(d.answer).toHaveBeenCalledWith({
       kind: 'save-page',
       tabId: 7,
-      page: { ...PAGE, selection: null },
+      page: { ...PAGE, selection: NO_SELECTION },
       draft: {
         id: STORED_ID,
         note: 'Read on the train',

@@ -13,6 +13,8 @@ interface ValueInfo {
   /** Filled by the extension for a locked field and never offered as a choice. */
   internal?: true;
   notInTemplates?: true;
+  /** Kept as it is, whitespace included: Marfa compares it with the page's text character for character. */
+  verbatim?: true;
 }
 
 /**
@@ -42,9 +44,21 @@ export const VALUES = {
   image_height: { label: 'Image Height', kind: 'integer', only: 'image', internal: true },
   your_selection: { label: 'Your Selection', kind: 'text', only: 'highlight' },
   chosen_color: { label: 'Chosen Color', kind: 'color', only: 'highlight' },
-  anchor_exact: { label: 'Quote', kind: 'text', only: 'highlight', internal: true },
-  anchor_prefix: { label: 'Quote Prefix', kind: 'text', only: 'highlight', internal: true },
-  anchor_suffix: { label: 'Quote Suffix', kind: 'text', only: 'highlight', internal: true },
+  anchor_exact: { label: 'Quote', kind: 'text', only: 'highlight', internal: true, verbatim: true },
+  anchor_prefix: {
+    label: 'Quote Prefix',
+    kind: 'text',
+    only: 'highlight',
+    internal: true,
+    verbatim: true,
+  },
+  anchor_suffix: {
+    label: 'Quote Suffix',
+    kind: 'text',
+    only: 'highlight',
+    internal: true,
+    verbatim: true,
+  },
   anchor_locator: { label: 'Locator', kind: 'text', only: 'highlight', internal: true },
   anchor_start: { label: 'Start', kind: 'text', only: 'highlight', internal: true },
   anchor_end: { label: 'End', kind: 'text', only: 'highlight', internal: true },
@@ -74,6 +88,10 @@ export function offeredValues(kind: Kind): ValueId[] {
 /** The values a kind's templates can name. */
 export function templateValues(kind: Kind): ValueId[] {
   return offeredValues(kind).filter((id) => infoOf(id).notInTemplates !== true);
+}
+
+export function isVerbatim(source: FieldSource): boolean {
+  return source !== null && 'from' in source && infoOf(source.from).verbatim === true;
 }
 
 export function valueKind(id: ValueId): ValueKind {

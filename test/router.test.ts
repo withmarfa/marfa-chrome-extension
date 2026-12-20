@@ -5,6 +5,7 @@ import { listener } from '../lib/router';
 import { answerer, type WorkerDeps, type WorkerSession } from '../lib/worker';
 import { WrittenText } from '../lib/written';
 import { lookupMemory, MemoryArea } from './fakes';
+import { NO_SELECTION } from '../lib/selection';
 
 const EXTENSION = {
   id: 'mkcmhkdbkmdahgcomfagibpelcbfande',
@@ -26,7 +27,7 @@ const VALUES: PageValues = {
   language: null,
   siteName: null,
   favicon: null,
-  selection: null,
+  selection: NO_SELECTION,
   article: { article: null, reason: 'empty' },
 };
 const FROM = { address: STORY, title: 'A story' };

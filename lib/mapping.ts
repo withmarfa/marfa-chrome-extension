@@ -4,6 +4,7 @@ import { cleanTags, DEFAULT_TYPES, type KindSettings, type Settings, type Tier }
 import {
   defaultValue,
   isInternal,
+  isVerbatim,
   isLocked,
   KINDS,
   offeredValues,
@@ -210,7 +211,7 @@ export interface ItemDraft {
   properties: Record<string, unknown>;
   tier: Tier;
   tags?: string[];
-  edges?: { 'in-collection': string[] };
+  edges?: Partial<Record<'in-collection' | 'excerpt-of', string[]>>;
 }
 
 export interface MapInput {
@@ -249,8 +250,9 @@ export function mapItem({
     const source = sourceOf(kind, settings, field, sourcesFor(kind, field));
     const raw = produce(kind, source, values);
     if (source !== null && 'template' in source && raw === undefined) skipped.push(field.name);
-    if (raw === undefined || String(raw).trim() === '') continue;
-    const value = coerce(field, raw);
+    const verbatim = isVerbatim(source) && typeof raw === 'string';
+    if (raw === undefined || (verbatim ? raw === '' : String(raw).trim() === '')) continue;
+    const value = verbatim ? raw : coerce(field, raw);
     if (value === SKIP) skipped.push(field.name);
     else properties[field.name] = value;
   }

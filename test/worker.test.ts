@@ -5,6 +5,7 @@ import { SHIPPED } from './fixtures/types';
 import { SignedOutError } from '../lib/session';
 import { answerer, type WorkerDeps, type WorkerSession } from '../lib/worker';
 import { WrittenText } from '../lib/written';
+import { NO_SELECTION } from '../lib/selection';
 
 const deps = {
   sync: { get: vi.fn(), set: vi.fn() },
@@ -247,7 +248,7 @@ const PAGE = {
   language: null,
   siteName: null,
   favicon: null,
-  selection: null,
+  selection: NO_SELECTION,
   article: { article: null, reason: 'empty' as const },
 };
 

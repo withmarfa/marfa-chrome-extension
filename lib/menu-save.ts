@@ -3,6 +3,7 @@ import { menuClick, type ClickInfo, type ClickTab, type MenuClick } from './menu
 import type { Answer } from './messages';
 import type { PageRead } from './page-read';
 import { ProblemError } from './problems';
+import { NO_SELECTION } from './selection';
 import { SignedOutError } from './session';
 import type { Settings } from './settings';
 
@@ -77,7 +78,7 @@ async function savePageFromMenu(
   }
   if (read.page.article.article === null) sent.articleText = false;
   // Save Page is not Highlight: a selection on the page doesn't become a highlight.
-  const page = { ...read.page, selection: null };
+  const page = { ...read.page, selection: NO_SELECTION };
   const saved = await deps.answer({ kind: 'save-page', tabId: click.tabId, page, draft: sent });
   await deps.drafts.drop(click.tabId);
   return saved.existing && saved.page.state === 'trashed' ? 'in-bin' : 'saved';

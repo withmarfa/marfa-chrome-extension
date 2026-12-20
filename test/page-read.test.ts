@@ -5,9 +5,11 @@ import {
   METADATA_SCRIPT,
   pageValues,
   readPage,
+  SELECTION_SCRIPT,
   type PageScript,
 } from '../lib/page-read';
 import type { PageMetadata } from '../lib/page-values';
+import { NO_SELECTION, type Selection } from '../lib/selection';
 
 const METADATA: PageMetadata = {
   address: 'https://example.com/story?ref=home',
@@ -20,13 +22,19 @@ const METADATA: PageMetadata = {
   language: 'en',
   siteName: 'Example',
   favicon: null,
-  selection: null,
 };
 
-function scripts(article: () => Promise<unknown>) {
-  return vi.fn((_tab: number, file: PageScript) =>
-    file === METADATA_SCRIPT ? Promise.resolve(METADATA) : article(),
-  );
+const SELECTED: Selection = {
+  quote: { exact: 'A passage', prefix: 'Before ', suffix: ' after', start: 7, end: 16 },
+  text: '*A passage*',
+};
+
+function scripts(article: () => Promise<unknown>, selection: unknown = SELECTED) {
+  return vi.fn((_tab: number, file: PageScript) => {
+    if (file === METADATA_SCRIPT) return Promise.resolve(METADATA);
+    if (file === SELECTION_SCRIPT) return Promise.resolve(selection);
+    return article();
+  });
 }
 
 describe('canReadPage', () => {
@@ -50,17 +58,46 @@ describe('canReadPage', () => {
 });
 
 describe('readPage', () => {
-  it('reads the metadata, then the article', async () => {
+  it('reads the metadata, then the selection, then the article', async () => {
     const article = { article: { markdown: '# A story', wordCount: 2 } };
     const execute = scripts(() => Promise.resolve(article));
     expect(await readPage(7, { execute })).toEqual({
       readable: true,
-      page: { ...METADATA, article },
+      page: { ...METADATA, selection: SELECTED, article },
     });
     expect(execute.mock.calls).toEqual([
       [7, METADATA_SCRIPT],
+      [7, SELECTION_SCRIPT],
       [7, ARTICLE_SCRIPT],
     ]);
+  });
+
+  it('can leave the article unread', async () => {
+    const execute = scripts(() => Promise.reject(new Error('Not asked for.')));
+    expect(await readPage(7, { execute, article: false })).toEqual({
+      readable: true,
+      page: { ...METADATA, selection: SELECTED, article: { article: null, reason: 'not-read' } },
+    });
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads no selection from an answer it doesn’t know, and keeps the reason it knows', async () => {
+    const read = async (selection: unknown) => {
+      const page = await readPage(7, {
+        execute: scripts(() => Promise.resolve(null), selection),
+        article: false,
+      });
+      return page.readable ? page.page.selection : null;
+    };
+    expect(await read({ quote: null, reason: 'field' })).toEqual({ quote: null, reason: 'field' });
+    expect(await read({ quote: null, reason: 'anything' })).toEqual(NO_SELECTION);
+    expect(await read({ ...SELECTED, quote: { ...SELECTED.quote, end: 99 } })).toEqual(
+      NO_SELECTION,
+    );
+    expect(await read({ ...SELECTED, quote: { ...SELECTED.quote, start: -1 } })).toEqual(
+      NO_SELECTION,
+    );
+    expect(await read({ ...SELECTED, text: '' })).toEqual({ ...SELECTED, text: 'A passage' });
   });
 
   it('goes on with the metadata alone when the article takes too long', async () => {
@@ -70,7 +107,7 @@ describe('readPage', () => {
     });
     expect(read).toEqual({
       readable: true,
-      page: { ...METADATA, article: { article: null, reason: 'timed-out' } },
+      page: { ...METADATA, selection: SELECTED, article: { article: null, reason: 'timed-out' } },
     });
   });
 
@@ -100,7 +137,11 @@ describe('pageValues', () => {
   it('names the page by its canonical address and leaves out what it lacks', () => {
     expect(
       pageValues(
-        { ...METADATA, article: { article: { markdown: '# A story', wordCount: 2 } } },
+        {
+          ...METADATA,
+          selection: SELECTED,
+          article: { article: { markdown: '# A story', wordCount: 2 } },
+        },
         '  Later  ',
       ),
     ).toEqual({
@@ -120,6 +161,7 @@ describe('pageValues', () => {
     const values = pageValues({
       ...METADATA,
       canonical: null,
+      selection: NO_SELECTION,
       article: { article: null, reason: 'empty' },
     });
     expect(values.page_address).toBe('https://example.com/story?ref=home');

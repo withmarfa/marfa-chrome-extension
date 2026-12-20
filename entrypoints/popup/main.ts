@@ -228,7 +228,10 @@ function renderFoot(): void {
   $('[data-foot-sep]', HTMLElement).hidden = mode.kind === 'loading' && values === null;
   foot.hidden = mode.kind === 'loading' && values === null;
   body.toggleAttribute('data-binned-view', mode.kind === 'binned');
-  show('[data-highlights]', mode.kind === 'saved' && highlights.length > 0);
+  show(
+    '[data-highlights]',
+    (mode.kind === 'saved' || mode.kind === 'binned') && highlights.length > 0,
+  );
   show('[data-binned]', mode.kind === 'binned');
   const saved = mode.kind === 'saved';
   const ready = mode.kind === 'ready' || mode.kind === 'loading';

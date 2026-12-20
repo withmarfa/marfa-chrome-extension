@@ -481,6 +481,7 @@ select:focus-visible + *,
 }
 
 .blocked {
+  border-top: 1px solid var(--line);
   padding: 22px 16px;
   display: flex;
   flex-direction: column;

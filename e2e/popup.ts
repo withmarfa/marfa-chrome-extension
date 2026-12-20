@@ -390,6 +390,7 @@ try {
     'a page only in the Bin opens Ready, with Restore',
     await page.locator('[data-in-bin]').isVisible(),
   );
+  await shoot(page, 'popup-in-the-bin');
   await page.click('[data-action="restore"]');
   await saved(page);
   now = await lookup(opener, storyTab, '/story');
@@ -495,6 +496,7 @@ try {
     (await page.locator('[data-problem-words]').innerText()) === 'Your sign-in to Marfa ended' &&
       (await page.locator('[data-action="problem"]').innerText()) === 'Sign In Again',
   );
+  await shoot(page, 'popup-lapsed');
   before = context.pages();
   await page.click('[data-action="problem"]');
   const again = await opensAt(context, before, '/connect.html');

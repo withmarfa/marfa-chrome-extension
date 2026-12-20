@@ -65,6 +65,7 @@ const picker = $('[data-picker]', HTMLElement);
 const findInput = $('[data-find]', HTMLInputElement);
 const pickerList = $('[data-picker-list]', HTMLElement);
 const foot = $('[data-foot]', HTMLElement);
+const popupBox = $('[data-popup]', HTMLElement);
 
 const drafts = new Drafts(browser.storage.session);
 const sync = browser.storage.sync;
@@ -437,7 +438,7 @@ function renderSuggestions(): void {
     });
     suggestions.append(item);
   });
-  const popup = $('[data-popup]', HTMLElement).getBoundingClientRect();
+  const popup = popupBox.getBoundingClientRect();
   const input = tagInput.getBoundingClientRect();
   suggestions.style.left = `${String(Math.min(input.left - popup.left, popup.width - 176))}px`;
   suggestions.style.top = `${String(input.bottom - popup.top + 4)}px`;
@@ -491,7 +492,7 @@ async function renderPicker(): Promise<void> {
 
 function openPicker(): void {
   const row = button('collection').closest('.row');
-  const popup = $('[data-popup]', HTMLElement).getBoundingClientRect();
+  const popup = popupBox.getBoundingClientRect();
   if (row !== null)
     picker.style.top = `${String(row.getBoundingClientRect().bottom - popup.top + 2)}px`;
   findInput.value = '';
@@ -517,6 +518,17 @@ async function makeCollection(title: string): Promise<void> {
     await showRefusal(error, () => void makeCollection(title));
   }
 }
+
+/** Grows the popup while a menu is open, so the menu never reaches past its edge. */
+function fitMenus(): void {
+  const bottoms = [suggestions, picker]
+    .filter((menu) => !menu.hidden)
+    .map((menu) => menu.offsetTop + menu.offsetHeight + 8);
+  popupBox.style.minHeight = bottoms.length === 0 ? '' : `${String(Math.max(...bottoms))}px`;
+}
+const menuSizes = new ResizeObserver(fitMenus);
+menuSizes.observe(suggestions);
+menuSizes.observe(picker);
 
 // Events.
 
@@ -723,7 +735,7 @@ function watchTab(): void {
 function showBlocked(): void {
   form.hidden = true;
   foot.hidden = true;
-  $('[data-foot-sep]', HTMLElement).hidden = false;
+  $('[data-foot-sep]', HTMLElement).hidden = true;
   $('[data-blocked]', HTMLElement).hidden = false;
 }
 

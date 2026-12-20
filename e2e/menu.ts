@@ -63,10 +63,17 @@ const closed = await listen((request, response) => {
 });
 const CORS_IMAGE = `http://localhost:${String(portOf(cors))}/cors.png`;
 const CLOSED_IMAGE = `http://localhost:${String(portOf(closed))}/closed.png`;
+// Set while a save of `/slow.png` should take long enough to click it again.
+let slowImage = false;
 const site = await listen((request, response) => {
   const path = new URL(request.url ?? '/', 'http://x').pathname;
   if (path === '/pixel.png') {
     response.writeHead(200, { 'Content-Type': 'image/png' }).end(PIXEL);
+  } else if (path === '/slow.png') {
+    setTimeout(
+      () => response.writeHead(200, { 'Content-Type': 'image/png' }).end(PIXEL),
+      slowImage ? 2_000 : 0,
+    );
   } else {
     response.writeHead(200, { 'Content-Type': 'text/html' }).end(`<!doctype html>
 <html lang="en"><head><title>The river in spring</title>
@@ -77,7 +84,7 @@ img { width: 96px; height: 96px; image-rendering: pixelated; margin-right: 24px;
 <p>Read <a id="next" href="/next">the
     next   story</a> after this one.</p>
 <p><img id="same" src="/pixel.png" alt="A red dot"><img id="cors" src="${CORS_IMAGE}" alt="">
-<img id="closed" src="${CLOSED_IMAGE}" alt=""></p>
+<img id="closed" src="${CLOSED_IMAGE}" alt=""><img id="slow" src="/slow.png" alt="A slow dot"></p>
 ${PARAGRAPHS}</article></body></html>`);
   }
 });
@@ -184,9 +191,12 @@ async function click(worker: Worker, tabId: number, info: Record<string, unknown
   );
 }
 
+/** The pill is the extension's only element on `html` itself. */
+const PILL = ':root > div';
+
 /** The pill's words, read through its closed shadow root, once it is drawn. */
-async function pill(page: Page): Promise<string | null> {
-  const host = page.locator('marfa-for-chrome-pill');
+async function readPill(page: Page): Promise<string | null> {
+  const host = page.locator(PILL);
   if (
     !(await host.waitFor({ state: 'attached', timeout: 15_000 }).then(
       () => true,
@@ -201,7 +211,7 @@ async function pill(page: Page): Promise<string | null> {
   };
   await cdp.detach();
   const find = (node: Node): Node | null => {
-    if (node.nodeName === 'MARFA-FOR-CHROME-PILL') return node;
+    if (node.nodeName === 'DIV' && (node.shadowRoots?.length ?? 0) > 0) return node;
     for (const child of [...(node.children ?? []), ...(node.shadowRoots ?? [])]) {
       const found = find(child);
       if (found) return found;
@@ -219,16 +229,27 @@ async function pill(page: Page): Promise<string | null> {
   return words.join(' / ');
 }
 
+/** The pill's words once the save is done, after any Saving…. */
+async function pill(page: Page): Promise<string | null> {
+  const until = Date.now() + 15_000;
+  let words = await readPill(page);
+  while (words === 'Saving…' && Date.now() < until) {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    words = await readPill(page);
+  }
+  return words;
+}
+
 async function clearPill(page: Page): Promise<void> {
   await page.evaluate(() => {
-    document.querySelector('marfa-for-chrome-pill')?.remove();
+    document.querySelector(':root > div')?.remove();
   });
 }
 
 /** Where the pill sits against the element the click was on: `above`, `below` or `apart`. */
 async function placement(page: Page, selector: string): Promise<string> {
   return page.evaluate((selector) => {
-    const pill = document.querySelector('marfa-for-chrome-pill')?.getBoundingClientRect();
+    const pill = document.querySelector(':root > div')?.getBoundingClientRect();
     const target = document.querySelector(selector)?.getBoundingClientRect();
     if (!pill || !target) return 'apart';
     const centered = Math.abs(pill.left + pill.width / 2 - (target.left + target.width / 2)) < 2;
@@ -242,7 +263,7 @@ async function shoot(page: Page, name: string, selector: string): Promise<void> 
   if (SHOTS === null) return;
   const box = await page.evaluate((selector) => {
     const rects = [
-      document.querySelector('marfa-for-chrome-pill')?.getBoundingClientRect(),
+      document.querySelector(':root > div')?.getBoundingClientRect(),
       document.querySelector(selector)?.getBoundingClientRect(),
     ].filter((rect) => rect !== undefined);
     const left = Math.min(...rects.map((rect) => rect.left));
@@ -436,6 +457,26 @@ try {
   );
   await clearPill(page);
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+
+  await page.hover('#slow');
+  before = (await made(worker)).length;
+  slowImage = true;
+  const slow = { menuItemId: 'save-image', mediaType: 'image', srcUrl: `${SITE}/slow.png` };
+  await click(worker, tabId, slow);
+  check('Save Image shows Saving… while it gets the image', (await readPill(page)) === 'Saving…');
+  check('Saving… sits above the image', (await placement(page, '#slow')) === 'above');
+  await click(worker, tabId, slow);
+  check('then Saved, in the same place', (await pill(page)) === 'Saved');
+  check('Saved sits above the image', (await placement(page, '#slow')) === 'above');
+  slowImage = false;
+  images = (await made(worker)).slice(before);
+  binned.push(...images);
+  check(
+    'Save Image again while the first saves makes nothing more',
+    images.length === 1,
+    JSON.stringify(images),
+  );
+  await clearPill(page);
 
   await page.hover('#cors');
   before = (await made(worker)).length;

@@ -69,13 +69,14 @@ export async function listTags(marfa: Marfa): Promise<TagCount[]> {
   return data;
 }
 
-/** The collections named in settings that this Marfa holds, as a kind may save to only those. */
+/** The collections named in settings, and in `also`, that this Marfa holds, as a save may go into only those. */
 export async function knownCollections(
   marfa: Marfa,
   settings: Settings,
   catalog: Catalog,
+  also: (string | null)[] = [],
 ): Promise<Set<string>> {
-  const named = Object.values(settings.kinds).map((kind) => kind.collection);
+  const named = [...Object.values(settings.kinds).map((kind) => kind.collection), ...also];
   const ids = [...new Set(named)].filter((id) => id !== null);
   if (ids.length === 0) return new Set();
   const { data } = await marfa.send((client) => client.POST('/items/bulk-get', { body: { ids } }));

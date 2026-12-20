@@ -2,14 +2,19 @@ import type { PillView } from './menu-save';
 
 // Both functions run in the page with `chrome.scripting.executeScript`, which sends only a function's source, so
 // each holds everything it uses. They run in the extension's isolated world, whose globals last between
-// injections into the same document: `findTarget` leaves the element there for `drawPill`.
+// injections into the same document and which the page can't reach: `findTarget` leaves the element there for
+// `drawPill`, and `drawPill` its pill, each marked with the click it belongs to.
 
 /**
  * Finds what the owner right-clicked and answers a link's text or an image's alt text. Chrome sends the page no
  * pointer movement while its menu is open, so `:hover` still holds the element under the right-click. Run as soon
  * as the item is clicked, before the save.
  */
-export function findTarget(kind: 'page' | 'link' | 'image', address: string | null): string | null {
+export function findTarget(
+  kind: 'page' | 'link' | 'image',
+  address: string | null,
+  click: string,
+): string | null {
   const KEY = Symbol.for('marfa-for-chrome.menu-target');
   let hovered: Element[] = [];
   try {
@@ -38,7 +43,7 @@ export function findTarget(kind: 'page' | 'link' | 'image', address: string | nu
           matches,
         ) ??
         null);
-  (globalThis as unknown as Record<symbol, unknown>)[KEY] = target;
+  (globalThis as unknown as Record<symbol, unknown>)[KEY] = { click, target };
   if (kind === 'image' && target instanceof HTMLImageElement) return target.alt || null;
   if (kind === 'link' && target !== null) {
     const text =
@@ -51,16 +56,28 @@ export function findTarget(kind: 'page' | 'link' | 'image', address: string | nu
 }
 
 /**
- * Draws the pill above what `findTarget` found, or at the top of the window, then fades it. It lives in a closed
- * shadow root, so the page's styles never reach it, follows the system appearance, and takes no pointer events.
+ * Draws the pill for `click` above what `findTarget` found for it, or where its last pill was, or at the top of the
+ * window, then fades it. It replaces the pill drawn before. It lives in a closed shadow root, so the page's styles
+ * never reach it, follows the system appearance, and takes no pointer events.
  */
-export function drawPill(view: PillView): void {
+export function drawPill(view: PillView, click: string): void {
   const KEY = Symbol.for('marfa-for-chrome.menu-target');
-  const TAG = 'marfa-for-chrome-pill';
+  const PILL = Symbol.for('marfa-for-chrome.pill');
   const SVG = 'http://www.w3.org/2000/svg';
   const EDGE = 8;
   const GAP = 8;
-  for (const old of document.querySelectorAll(TAG)) old.remove();
+  const kept = globalThis as unknown as Record<
+    symbol,
+    { click: string; target: unknown; host?: Element } | undefined
+  >;
+  const shown = kept[PILL];
+  shown?.host?.remove();
+  let target = shown?.click === click ? shown.target : null;
+  const found = kept[KEY];
+  if (found?.click === click) {
+    target = found.target;
+    kept[KEY] = undefined;
+  }
 
   const icon = (name: string, viewBox: string, width: number, height: number, d: string) => {
     const svg = document.createElementNS(SVG, 'svg');
@@ -83,7 +100,7 @@ export function drawPill(view: PillView): void {
     return element;
   };
 
-  const host = document.createElement(TAG);
+  const host = document.createElement('div');
   const set = (properties: Record<string, string>) => {
     for (const [name, value] of Object.entries(properties)) {
       host.style.setProperty(name, value, 'important');
@@ -148,8 +165,9 @@ export function drawPill(view: PillView): void {
   pill.append(text);
   root.append(style, pill);
   document.documentElement.append(host);
+  const mine = { click, target, host };
+  kept[PILL] = mine;
 
-  const target = (globalThis as unknown as Record<symbol, unknown>)[KEY];
   const anchor =
     target instanceof Element && target.isConnected ? target.getBoundingClientRect() : null;
   const size = host.getBoundingClientRect();
@@ -171,6 +189,7 @@ export function drawPill(view: PillView): void {
     set({ opacity: '0' });
     setTimeout(() => {
       host.remove();
+      if (kept[PILL] === mine) kept[PILL] = undefined;
     }, 250);
   }, view.ms);
 }

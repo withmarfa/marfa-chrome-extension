@@ -43,6 +43,7 @@
 - Save Page with the popup's draft, which saves one item with the draft's ID and note, drops the draft and sets the toolbar tick;
 - Save Link, with the link's words as the title, and the pill above the link;
 - Save Image on the page's own site (from the worker), on a site that lets only the page read it (from inside the page), and on a site that lets nobody read it, which says how to allow it and saves nothing; then, with all sites allowed, the same image from the worker;
+- Save Image of a slow image, which shows Saving… above it and then Saved in the same place, and clicked again while it saves makes no second item;
 - Disconnect at the end, which revokes the app.
 
 None runs in CI, because each needs a Marfa to sign in to.

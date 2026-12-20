@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } fr
 import { drawPill, findTarget } from '../lib/pill';
 
 let attachShadow: MockInstance<Element['attachShadow']>;
-const shadow = () => attachShadow.mock.results[0]?.value as ShadowRoot;
+const shadow = () => attachShadow.mock.results.at(-1)?.value as ShadowRoot;
 
 function rect(element: Element, box: { left: number; top: number; width: number; height: number }) {
   element.getBoundingClientRect = () => ({
@@ -29,29 +29,34 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
-  for (const pill of document.querySelectorAll('marfa-for-chrome-pill')) pill.remove();
+  for (const pill of hosts()) pill.remove();
 });
 
-const host = () => document.querySelector<HTMLElement>('marfa-for-chrome-pill');
+/** Every pill host drawn, last last. */
+const hosts = () => attachShadow.mock.contexts as HTMLElement[];
+const host = () => {
+  const last = hosts().at(-1);
+  return last?.isConnected ? last : null;
+};
 
 describe('what the owner clicked', () => {
   it('is the link with that address, and answers its text', () => {
-    expect(findTarget('link', 'https://example.org/next')).toBe('the\n    next   story');
+    expect(findTarget('link', 'https://example.org/next', 'one')).toBe('the\n    next   story');
   });
 
   it('is the image with that source, and answers its alt text', () => {
-    expect(findTarget('image', 'https://example.com/a.png')).toBe('A red dot');
+    expect(findTarget('image', 'https://example.com/a.png', 'one')).toBe('A red dot');
   });
 
   it('answers nothing for the page, or for an address the page doesn’t show', () => {
-    expect(findTarget('page', null)).toBeNull();
-    expect(findTarget('link', 'https://example.org/elsewhere')).toBeNull();
+    expect(findTarget('page', null, 'one')).toBeNull();
+    expect(findTarget('link', 'https://example.org/elsewhere', 'one')).toBeNull();
   });
 });
 
 describe('the pill', () => {
   it('draws Saved in a closed shadow root, out of the page’s styles and pointer', () => {
-    drawPill({ saved: true, words: 'Saved', hint: null, ms: 1500 });
+    drawPill({ saved: true, words: 'Saved', hint: null, ms: 1500 }, 'one');
     const pill = host();
     expect(pill?.parentElement).toBe(document.documentElement);
     expect(pill?.shadowRoot).toBeNull();
@@ -65,12 +70,15 @@ describe('the pill', () => {
   });
 
   it('shows a problem and its hint, without the tick', () => {
-    drawPill({
-      saved: false,
-      words: 'Can’t get this image',
-      hint: 'To save images from other sites, allow access to all sites in Settings.',
-      ms: 5000,
-    });
+    drawPill(
+      {
+        saved: false,
+        words: 'Can’t get this image',
+        hint: 'To save images from other sites, allow access to all sites in Settings.',
+        ms: 5000,
+      },
+      'one',
+    );
     const root = shadow();
     expect(root.querySelector('.check')).toBeNull();
     expect(root.querySelector('[role=status]')?.textContent).toBe(
@@ -85,8 +93,8 @@ describe('the pill', () => {
       width: 120,
       height: 36,
     } as DOMRect);
-    findTarget('image', 'https://example.com/a.png');
-    drawPill({ saved: true, words: 'Saved', hint: null, ms: 1500 });
+    findTarget('image', 'https://example.com/a.png', 'one');
+    drawPill({ saved: true, words: 'Saved', hint: null, ms: 1500 }, 'one');
     expect(host()?.style.left).toBe('340px');
     expect(host()?.style.top).toBe('356px');
   });
@@ -98,8 +106,8 @@ describe('the pill', () => {
       width: 120,
       height: 36,
     } as DOMRect);
-    findTarget('link', 'https://example.org/next');
-    drawPill({ saved: true, words: 'Saved', hint: null, ms: 1500 });
+    findTarget('link', 'https://example.org/next', 'one');
+    drawPill({ saved: true, words: 'Saved', hint: null, ms: 1500 }, 'one');
     expect(host()?.style.left).toBe('872px');
     expect(host()?.style.top).toBe('38px');
   });
@@ -109,14 +117,14 @@ describe('the pill', () => {
       width: 120,
       height: 36,
     } as DOMRect);
-    findTarget('page', null);
-    drawPill({ saved: true, words: 'Saved', hint: null, ms: 1500 });
+    findTarget('page', null, 'one');
+    drawPill({ saved: true, words: 'Saved', hint: null, ms: 1500 }, 'one');
     expect(host()?.style.left).toBe('440px');
     expect(host()?.style.top).toBe('16px');
   });
 
   it('fades after its time and leaves the page as it was', async () => {
-    drawPill({ saved: true, words: 'Saved', hint: null, ms: 1500 });
+    drawPill({ saved: true, words: 'Saved', hint: null, ms: 1500 }, 'one');
     await vi.advanceTimersByTimeAsync(1400);
     expect(host()).not.toBeNull();
     await vi.advanceTimersByTimeAsync(1000);
@@ -124,8 +132,58 @@ describe('the pill', () => {
   });
 
   it('replaces a pill still showing', () => {
-    drawPill({ saved: false, words: 'Can’t connect to your Marfa', hint: null, ms: 5000 });
-    drawPill({ saved: true, words: 'Saved', hint: null, ms: 1500 });
-    expect(document.querySelectorAll('marfa-for-chrome-pill')).toHaveLength(1);
+    drawPill({ saved: false, words: 'Can’t connect to your Marfa', hint: null, ms: 5000 }, 'one');
+    drawPill({ saved: true, words: 'Saved', hint: null, ms: 1500 }, 'one');
+    expect(hosts().filter((each) => each.isConnected)).toHaveLength(1);
+  });
+
+  it('is a built-in div, so the page can’t define its element, and leaves the page’s own elements', () => {
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      '<marfa-for-chrome-pill></marfa-for-chrome-pill>',
+    );
+    drawPill({ saved: true, words: 'Saved', hint: null, ms: 1500 }, 'one');
+    expect(host()).toBeInstanceOf(HTMLDivElement);
+    expect(host()?.tagName).toBe('DIV');
+    expect(document.querySelector('marfa-for-chrome-pill')).not.toBeNull();
+  });
+
+  it('removes the pill it drew before, wherever the page moved it', () => {
+    drawPill({ saved: false, words: 'Saving…', hint: null, ms: 60000 }, 'one');
+    const first = host();
+    document.body.append(first as HTMLElement);
+    drawPill({ saved: true, words: 'Saved', hint: null, ms: 1500 }, 'one');
+    expect(first?.isConnected).toBe(false);
+    expect(hosts().filter((each) => each.isConnected)).toHaveLength(1);
+  });
+
+  it('never sits over what an earlier click found', async () => {
+    const image = document.querySelector('img') as HTMLImageElement;
+    rect(image, { left: 300, top: 400, width: 200, height: 100 });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      width: 120,
+      height: 36,
+    } as DOMRect);
+    findTarget('image', 'https://example.com/a.png', 'one');
+    drawPill({ saved: true, words: 'Saved', hint: null, ms: 1500 }, 'one');
+    await vi.advanceTimersByTimeAsync(2000);
+    drawPill({ saved: true, words: 'Saved', hint: null, ms: 1500 }, 'two');
+    expect(host()?.style.top).toBe('16px');
+    findTarget('image', 'https://example.com/a.png', 'two');
+    drawPill({ saved: true, words: 'Saved', hint: null, ms: 1500 }, 'three');
+    expect(host()?.style.top).toBe('16px');
+  });
+
+  it('puts the answer where Saving… was, for the same click', () => {
+    const image = document.querySelector('img') as HTMLImageElement;
+    rect(image, { left: 300, top: 400, width: 200, height: 100 });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      width: 120,
+      height: 36,
+    } as DOMRect);
+    findTarget('image', 'https://example.com/a.png', 'one');
+    drawPill({ saved: false, words: 'Saving…', hint: null, ms: 60000 }, 'one');
+    drawPill({ saved: true, words: 'Saved', hint: null, ms: 1500 }, 'one');
+    expect(host()?.style.top).toBe('356px');
   });
 });

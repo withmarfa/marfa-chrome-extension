@@ -25,21 +25,26 @@ export interface MenuSaveDeps {
 }
 
 export interface MenuClickDeps extends MenuSaveDeps {
-  /** Runs `findTarget` in the frame clicked, which also marks where the pill goes. */
-  find: (click: MenuClick) => Promise<string | null>;
+  /** Runs `findTarget` in the frame clicked, which also marks where the pill for `id` goes. */
+  find: (click: MenuClick, id: string) => Promise<string | null>;
   /** Runs `drawPill` in the frame clicked. */
-  pill: (click: MenuClick, view: PillView) => Promise<void>;
+  pill: (click: MenuClick, view: PillView, id: string) => Promise<void>;
+  /** The images saving now, by tab and address. */
+  saving: Set<string>;
 }
 
-/** The tab's popup draft when it has one, so the menu and the popup save one page as one item. */
+/**
+ * The tab's popup draft when it has one, so the menu and the popup save one page as one item. A new one keeps the
+ * Article text choice, which the save turns off for a page with no article, as the popup does.
+ */
 export function menuDraft(
   stored: PopupDraft | null,
-  { id, settings, hasArticle }: { id: string; settings: Settings; hasArticle: boolean },
+  { id, settings }: { id: string; settings: Settings },
 ): PopupDraft {
-  const draft =
+  return (
     stored ??
-    newDraft({ id, page: settings.kinds.page, articleText: settings.articleText, hasArticle });
-  return hasArticle ? draft : { ...draft, articleText: false };
+    newDraft({ id, page: settings.kinds.page, articleText: settings.articleText, hasArticle: true })
+  );
 }
 
 const MOST_LINK_TEXT = 200;
@@ -58,22 +63,19 @@ async function savePageFromMenu(
   click: Extract<MenuClick, { kind: 'page' }>,
   deps: MenuSaveDeps,
 ): Promise<MenuSaved> {
-  const read = await deps.readPage(click.tabId);
-  if (!read.readable) return 'unreadable';
   const [stored, settings] = await Promise.all([
     deps.drafts.load(click.tabId, click.address),
     deps.settings(),
   ]);
-  const draft = menuDraft(stored, {
-    id: deps.newId(),
-    settings,
-    hasArticle: read.page.article.article !== null,
-  });
+  const draft = menuDraft(stored, { id: deps.newId(), settings });
   if (stored === null) await deps.drafts.keep(click.tabId, click.address, draft);
+  const read = await deps.readPage(click.tabId);
+  if (!read.readable) return 'unreadable';
   const { make, draft: sent } = toSend(draft);
   if (make !== null) {
     await deps.answer({ kind: 'new-collection', title: make.title ?? '', id: make.id });
   }
+  if (read.page.article.article === null) sent.articleText = false;
   // Save Page is not Highlight: a selection on the page doesn't become a highlight.
   const page = { ...read.page, selection: null };
   const saved = await deps.answer({ kind: 'save-page', tabId: click.tabId, page, draft: sent });
@@ -109,6 +111,8 @@ export async function saveFromMenu(
 }
 
 const SAVED_MS = 1_500;
+/** Longer than any save, which replaces it. */
+const SAVING_MS = 60_000;
 /** Long enough to read a problem and its hint. */
 const PROBLEM_MS = 5_000;
 const TOOLBAR = 'click Marfa for Chrome in the toolbar.';
@@ -152,8 +156,10 @@ function problemFor(error: unknown): PillView {
   }
 }
 
-export function pillFor(result: MenuSaved | { error: unknown }): PillView {
+export function pillFor(result: MenuSaved | 'saving' | { error: unknown }): PillView {
   switch (result) {
+    case 'saving':
+      return { saved: false, words: 'Saving…', hint: null, ms: SAVING_MS };
     case 'saved':
       return { saved: true, words: 'Saved', hint: null, ms: SAVED_MS };
     case 'in-bin':
@@ -167,7 +173,8 @@ export function pillFor(result: MenuSaved | { error: unknown }): PillView {
 
 /**
  * Handles a click on one of the menu's items: reads what was clicked while the pointer is still over it, saves it,
- * and draws the pill there. It never throws, since nothing awaits it but Chrome.
+ * and draws the pill there. An image, which takes longest, shows Saving… first, and Save Image again for the same
+ * image in the same tab does nothing until it is saved. It never throws, since nothing awaits it but Chrome.
  */
 export async function onMenuClick(
   info: ClickInfo,
@@ -176,12 +183,23 @@ export async function onMenuClick(
 ): Promise<void> {
   const click = menuClick(info, tab);
   if (click === null) return;
-  const found = await deps.find(click).catch(() => null);
-  let result: MenuSaved | { error: unknown };
-  try {
-    result = await saveFromMenu(click, found, deps);
-  } catch (error) {
-    result = { error };
+  const image = click.kind === 'image' ? `${String(click.tabId)} ${click.address}` : null;
+  if (image !== null) {
+    if (deps.saving.has(image)) return;
+    deps.saving.add(image);
   }
-  await deps.pill(click, pillFor(result)).catch(() => undefined);
+  const id = deps.newId();
+  try {
+    const found = await deps.find(click, id).catch(() => null);
+    if (image !== null) await deps.pill(click, pillFor('saving'), id).catch(() => undefined);
+    let result: MenuSaved | { error: unknown };
+    try {
+      result = await saveFromMenu(click, found, deps);
+    } catch (error) {
+      result = { error };
+    }
+    await deps.pill(click, pillFor(result), id).catch(() => undefined);
+  } finally {
+    if (image !== null) deps.saving.delete(image);
+  }
 }

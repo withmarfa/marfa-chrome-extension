@@ -128,6 +128,7 @@ export default defineBackground(() => {
       void menu.build().catch(() => undefined);
     }
   });
+  const saving = new Set<string>();
   browser.contextMenus.onClicked.addListener((info, tab) => {
     void ready.then(() =>
       keptAlive(
@@ -138,20 +139,21 @@ export default defineBackground(() => {
             drafts,
             settings: () => loadSettings(sync),
             newId: uuidv7,
-            find: async (click) => {
+            saving,
+            find: async (click, id) => {
               const [frame] = await browser.scripting.executeScript({
                 target: { tabId: click.tabId, frameIds: [click.frameId] },
                 func: findTarget,
-                args: [click.kind, click.kind === 'page' ? null : click.address],
+                args: [click.kind, click.kind === 'page' ? null : click.address, id],
               });
               return frame?.result ?? null;
             },
-            pill: async (click, view) => {
+            pill: async (click, view, id) => {
               const draw = (frameId: number) =>
                 browser.scripting.executeScript({
                   target: { tabId: click.tabId, frameIds: [frameId] },
                   func: drawPill,
-                  args: [view],
+                  args: [view, id],
                 });
               // A frame from another site is out of `activeTab`'s reach; the top frame is not.
               await draw(click.frameId).catch(() => (click.frameId === 0 ? undefined : draw(0)));

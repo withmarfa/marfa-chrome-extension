@@ -9,6 +9,7 @@ import {
   pillFor,
   saveFromMenu,
   type MenuSaveDeps,
+  type MenuClickDeps,
 } from '../lib/menu-save';
 import type { PageRead } from '../lib/page-read';
 import type { PageValues } from '../lib/page-values';
@@ -89,11 +90,11 @@ function deps(
 
 describe('the draft Save Page uses', () => {
   it('is the tab’s popup draft, so the menu and the popup never make two items', () => {
-    expect(menuDraft(STORED, { id: ID, settings: SETTINGS, hasArticle: true })).toEqual(STORED);
+    expect(menuDraft(STORED, { id: ID, settings: SETTINGS })).toEqual(STORED);
   });
 
   it('is a new draft from the page settings when the popup kept none', () => {
-    expect(menuDraft(null, { id: ID, settings: SETTINGS, hasArticle: true })).toEqual({
+    expect(menuDraft(null, { id: ID, settings: SETTINGS })).toEqual({
       id: ID,
       note: '',
       tier: 'feed',
@@ -102,15 +103,6 @@ describe('the draft Save Page uses', () => {
       articleText: true,
       newCollection: null,
     });
-  });
-
-  it('turns Article text off on a page with no article', () => {
-    expect(menuDraft(STORED, { id: ID, settings: SETTINGS, hasArticle: false }).articleText).toBe(
-      false,
-    );
-    expect(menuDraft(null, { id: ID, settings: SETTINGS, hasArticle: false }).articleText).toBe(
-      false,
-    );
   });
 });
 
@@ -144,6 +136,32 @@ describe('Save Page from the menu', () => {
     });
     await saveFromMenu(CLICK_PAGE, null, d);
     expect(during).toMatchObject({ id: ID, tier: 'feed' });
+  });
+
+  it('keeps its draft before it reads the page, so a popup opened while it reads uses the same ID', async () => {
+    const d = deps();
+    let reading: PopupDraft | null = null;
+    d.readPage.mockImplementation(async () => {
+      reading = await d.drafts.load(7, ADDRESS);
+      return { readable: true, page: PAGE };
+    });
+    await saveFromMenu(CLICK_PAGE, null, d);
+    expect(reading).toMatchObject({ id: ID, tier: 'feed', articleText: true });
+  });
+
+  it('keeps the popup’s Article text choice when the page has no article, but sends it off', async () => {
+    const d = deps({
+      readable: true,
+      page: { ...PAGE, article: { article: null, reason: 'empty' } },
+    });
+    let kept: PopupDraft | null = null;
+    d.answer.mockImplementation(async () => {
+      kept = await d.drafts.load(7, ADDRESS);
+      return { existing: false, page: SAVED, kind: 'page', skipped: [] };
+    });
+    await saveFromMenu(CLICK_PAGE, null, d);
+    expect(kept).toMatchObject({ articleText: true });
+    expect(d.answer.mock.calls.at(-1)?.[0]).toMatchObject({ draft: { articleText: false } });
   });
 
   it('keeps the draft when the save fails, so trying again can’t save the page twice', async () => {
@@ -262,6 +280,10 @@ describe('the pill’s words', () => {
     expect(pillFor('saved')).toEqual({ saved: true, words: 'Saved', hint: null, ms: 1500 });
   });
 
+  it('says Saving… until the answer replaces it', () => {
+    expect(pillFor('saving')).toEqual({ saved: false, words: 'Saving…', hint: null, ms: 60000 });
+  });
+
   it.each([
     [
       new ProblemError({ kind: 'unreachable', origin: ADDRESS }),
@@ -321,15 +343,68 @@ describe('a menu click, from start to pill', () => {
     await onMenuClick(
       { menuItemId: 'save-image', srcUrl: 'https://example.com/a.png', frameId: 2 },
       { id: 7, url: ADDRESS, title: 'The story' },
-      { ...d, find, pill },
+      { ...d, find, pill, saving: new Set() },
     );
-    expect(find).toHaveBeenCalledWith(expect.objectContaining({ kind: 'image', frameId: 2 }));
+    expect(find).toHaveBeenCalledWith(expect.objectContaining({ kind: 'image', frameId: 2 }), ID);
     expect(d.answer).toHaveBeenCalledWith(
       expect.objectContaining({
         image: { address: 'https://example.com/a.png', alt: 'A red dot' },
       }),
     );
-    expect(pill).toHaveBeenCalledWith(expect.objectContaining({ frameId: 2 }), pillFor('saved'));
+    expect(pill.mock.calls).toEqual([
+      [expect.objectContaining({ frameId: 2 }), pillFor('saving'), ID],
+      [expect.objectContaining({ frameId: 2 }), pillFor('saved'), ID],
+    ]);
+  });
+
+  it('ignores Save Image again for the same image in the same tab while the first saves', async () => {
+    const d = deps();
+    let answer!: () => void;
+    d.answer.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = () => {
+            resolve({ id: ID });
+          };
+        }),
+    );
+    const pill = vi.fn<MenuClickDeps['pill']>(() => Promise.resolve());
+    const click = () =>
+      onMenuClick(
+        { menuItemId: 'save-image', srcUrl: 'https://example.com/a.png', frameId: 2 },
+        { id: 7, url: ADDRESS },
+        { ...d, find: () => Promise.resolve(null), pill, saving },
+      );
+    const saving = new Set<string>();
+    const first = click();
+    await vi.waitFor(() => {
+      expect(d.answer).toHaveBeenCalledTimes(1);
+    });
+    await click();
+    expect(d.answer).toHaveBeenCalledTimes(1);
+    answer();
+    await first;
+    expect(pill.mock.calls.map(([, view]) => view.words)).toEqual(['Saving…', 'Saved']);
+    await click();
+    expect(d.answer).toHaveBeenCalledTimes(2);
+  });
+
+  it('saves the same image from another tab while the first saves', async () => {
+    const d = deps();
+    d.answer.mockImplementation(() => new Promise(() => undefined));
+    const saving = new Set<string>();
+    const click = (id: number) => {
+      void onMenuClick(
+        { menuItemId: 'save-image', srcUrl: 'https://example.com/a.png' },
+        { id, url: ADDRESS },
+        { ...d, find: () => Promise.resolve(null), pill: () => Promise.resolve(), saving },
+      );
+    };
+    click(7);
+    click(8);
+    await vi.waitFor(() => {
+      expect(d.answer).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('saves without what was clicked when the page can’t be reached, and shows the problem', async () => {
@@ -339,24 +414,34 @@ describe('a menu click, from start to pill', () => {
     await onMenuClick(
       { menuItemId: 'save-image', srcUrl: 'https://example.org/a.png' },
       { id: 7, url: ADDRESS },
-      { ...d, find: () => Promise.reject(new Error('Cannot access contents')), pill },
+      {
+        ...d,
+        find: () => Promise.reject(new Error('Cannot access contents')),
+        pill,
+        saving: new Set(),
+      },
     );
-    expect(pill).toHaveBeenCalledWith(
+    expect(pill).toHaveBeenLastCalledWith(
       expect.anything(),
       pillFor({ error: new ProblemError({ kind: 'no-image', needsAccess: true }) }),
+      ID,
     );
   });
 
   it('does nothing for a click it does not know, and never throws for a pill it can’t draw', async () => {
     const d = deps();
     const pill = vi.fn(() => Promise.reject(new Error('Cannot access contents')));
-    await onMenuClick({ menuItemId: 'other' }, { id: 7 }, { ...d, find: vi.fn(), pill });
+    await onMenuClick(
+      { menuItemId: 'other' },
+      { id: 7 },
+      { ...d, find: vi.fn(), pill, saving: new Set() },
+    );
     expect(d.answer).not.toHaveBeenCalled();
     await expect(
       onMenuClick(
         { menuItemId: 'save-page', pageUrl: ADDRESS },
         { id: 7 },
-        { ...d, find: () => Promise.resolve(null), pill },
+        { ...d, find: () => Promise.resolve(null), pill, saving: new Set() },
       ),
     ).resolves.toBeUndefined();
   });

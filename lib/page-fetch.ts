@@ -89,3 +89,36 @@ export async function fetchPageResource(address: string, tabAddress: string): Pr
   }
   return response;
 }
+
+/**
+ * The same request made inside the page with `chrome.scripting.executeScript`, which reaches a `blob:` address and
+ * a site that lets the page, but not the extension, read it. Chrome sends only the function's source, so it holds
+ * everything it uses. It answers the bytes in base64, which crosses Chrome's messaging as text.
+ */
+export async function fetchInPage(
+  address: string,
+  most: number,
+): Promise<{ base64: string; type: string } | { failed: 'unavailable' | 'too-large' }> {
+  const NO_CREDENTIALS: RequestInit = {
+    credentials: 'omit',
+    referrerPolicy: 'no-referrer',
+    cache: 'no-store',
+  };
+  try {
+    const url = new URL(address);
+    if (!['http:', 'https:', 'blob:'].includes(url.protocol)) return { failed: 'unavailable' };
+    const response = await globalThis.fetch(url, NO_CREDENTIALS);
+    if (!response.ok) return { failed: 'unavailable' };
+    if (Number(response.headers.get('Content-Length')) > most) return { failed: 'too-large' };
+    const blob = await response.blob();
+    if (blob.size > most) return { failed: 'too-large' };
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let binary = '';
+    for (let at = 0; at < bytes.length; at += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+    }
+    return { base64: btoa(binary), type: response.headers.get('Content-Type') ?? blob.type };
+  } catch {
+    return { failed: 'unavailable' };
+  }
+}

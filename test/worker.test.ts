@@ -1,9 +1,18 @@
+import { createClient } from '@withmarfa/client';
 import { describe, expect, it, vi } from 'vitest';
+import { fakeFetch, json, MARFA, MemoryArea, type Handler } from './fakes';
 import { SHIPPED } from './fixtures/types';
 import type { Answers } from '../lib/messages';
+import { SignedOutError } from '../lib/session';
 import { answerer, type WorkerDeps, type WorkerSession } from '../lib/worker';
 
-const deps = { sync: { get: vi.fn(), set: vi.fn() }, readPage: vi.fn() } satisfies WorkerDeps;
+const deps = {
+  sync: { get: vi.fn(), set: vi.fn() },
+  readPage: vi.fn(),
+  showIcon: vi.fn(),
+  image: vi.fn(),
+  features: new Map(),
+} satisfies WorkerDeps;
 
 function session(confirmed: boolean) {
   return {
@@ -151,5 +160,120 @@ describe('the worker’s answers', () => {
     });
     expect(answer).toEqual({ readable: false });
     expect(readPage).toHaveBeenCalledWith(4);
+  });
+});
+
+const ID = '019b2f00-0000-7000-8000-000000000001';
+const STORY = { address: 'https://example.com/story', canonical: null };
+
+/** A connected worker over a Marfa that has `addresses`, finds `found` and answers the rest with `handle`. */
+function connected(handle: Handler, found: unknown[] = []) {
+  const { fetch, sent } = fakeFetch(async (request) => {
+    const path = new URL(request.url).pathname;
+    if (path === '/') return json({ features: ['addresses'] });
+    if (path === '/types') return json({ data: SHIPPED, next_cursor: null });
+    if (path === '/items/addresses') {
+      return json({ data: [{ address: 'x', normalized: 'x', items: found, more: false }] });
+    }
+    return handle(request);
+  });
+  const client = createClient({ baseUrl: MARFA, credential: 'token', fetch });
+  const area = new MemoryArea();
+  const worker = {
+    ...session(true),
+    status: vi.fn(() =>
+      Promise.resolve({ state: 'connected' as const, origin: MARFA, username: 'ada', scope: '' }),
+    ),
+    withMarfa: vi.fn((use: (marfa: typeof client) => unknown) => use(client)),
+  };
+  const showIcon = vi.fn(() => Promise.resolve());
+  const sync = {
+    get: async (keys: string[]) =>
+      Object.assign({}, ...(await Promise.all(keys.map((key) => area.get(key))))) as Record<
+        string,
+        unknown
+      >,
+    set: (items: Record<string, unknown>) => area.set(items),
+  };
+  const ask = answerer(worker as unknown as WorkerSession, {
+    ...deps,
+    sync,
+    showIcon,
+    features: new Map(),
+  });
+  return { ask, sent, showIcon, area };
+}
+
+function stored(type: string, state = 'active') {
+  return json({
+    item: { id: ID, type, version: 3, state, tier: 'library', properties: { url: STORY.address } },
+    metadata: { item_id: ID, tags: ['work'], extensions: {} },
+  });
+}
+
+describe('the worker’s saving answers', () => {
+  it('answers a page saved before with its details, and ticks the toolbar icon', async () => {
+    const found = { id: ID, type: 'core.bookmark', title: null, state: 'active', fields: ['url'] };
+    const { ask, showIcon } = connected(() => stored('core.bookmark'), [found]);
+    const answer = await ask({ kind: 'lookup', tabId: 7, page: STORY });
+    expect(answer).toMatchObject({ state: 'saved', page: { id: ID, version: 3, tags: ['work'] } });
+    expect(showIcon).toHaveBeenCalledWith(7, STORY.address, 'saved');
+  });
+
+  it('remembers the type a new page was saved as, and ticks the icon', async () => {
+    const { ask, showIcon, area } = connected(async (request) => {
+      const body = (await request.json()) as { type: string };
+      return stored(body.type);
+    });
+    const page = {
+      ...STORY,
+      title: 'A story',
+      description: null,
+      author: null,
+      published: null,
+      image: null,
+      language: null,
+      siteName: null,
+      favicon: null,
+      selection: null,
+      article: { article: null, reason: 'empty' as const },
+    };
+    const draft = { id: ID, note: '', tier: 'library' as const, collection: null, tags: [], articleText: false };
+    expect(await ask({ kind: 'save-page', tabId: 7, page, draft })).toMatchObject({ existing: false });
+    expect(await area.get('typesUsed')).toEqual({ typesUsed: ['core.bookmark'] });
+    expect(showIcon).toHaveBeenCalledWith(7, STORY.address, 'saved');
+  });
+
+  it('clears the tick on Move to Bin and puts it back on Undo', async () => {
+    const { ask, showIcon } = connected((request) =>
+      request.url.endsWith('/restore') ? stored('core.bookmark') : json({ ok: true }),
+    );
+    expect(await ask({ kind: 'bin', tabId: 7, address: STORY.address, id: ID })).toEqual({ ids: [ID] });
+    expect(showIcon).toHaveBeenLastCalledWith(7, STORY.address, 'ready');
+    await ask({ kind: 'restore', tabId: 7, address: STORY.address, ids: [ID] });
+    expect(showIcon).toHaveBeenLastCalledWith(7, STORY.address, 'saved');
+  });
+
+  it('finishes a save the popup no longer waits for', async () => {
+    let answer!: () => void;
+    const reply = new Promise<void>((resolve) => (answer = resolve));
+    const { ask, sent } = connected(async (request) => {
+      await reply;
+      return stored(((await request.json()) as { type: string }).type);
+    });
+    const page = { address: STORY.address, title: 'A link' };
+    const saving = ask({ kind: 'save-link', link: { address: STORY.address, text: null }, page, id: ID });
+    // The popup closing drops its side of the message; nothing here cancels the request.
+    answer();
+    await expect(saving).resolves.toMatchObject({ id: ID });
+    expect(sent.filter((request) => request.method === 'POST')).toHaveLength(1);
+  });
+
+  it('says signed out, and sends nothing, while not connected', async () => {
+    const worker = { ...session(true), status: vi.fn(() => Promise.resolve({ state: 'lapsed' as const, origin: MARFA })) };
+    await expect(
+      answerer(worker as unknown as WorkerSession, deps)({ kind: 'tags' }),
+    ).rejects.toBeInstanceOf(SignedOutError);
+    expect(worker.withMarfa).not.toHaveBeenCalled();
   });
 });

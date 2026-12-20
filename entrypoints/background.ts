@@ -1,10 +1,16 @@
 import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import { originPattern } from '../lib/address';
+import { iconPath, TabIcons } from '../lib/icon';
+import { MOST_IMAGE_BYTES, type InPageAnswer } from '../lib/image';
+import type { Features } from '../lib/lookup';
+import { fetchInPage, fetchPageResource } from '../lib/page-fetch';
 import { canReadPage, readPage } from '../lib/page-read';
 import { listener } from '../lib/router';
 import { Session } from '../lib/session';
-import { answerer } from '../lib/worker';
+import { answerer, iconFor } from '../lib/worker';
+
+const ALL_SITES = { origins: ['<all_urls>'] };
 
 export default defineBackground(() => {
   // Content scripts can read `storage.local` unless told otherwise; Chrome keeps the level across restarts.
@@ -18,11 +24,51 @@ export default defineBackground(() => {
     redirectUri: browser.identity.getRedirectURL(),
     hasAccess: (origin) => browser.permissions.contains({ origins: [originPattern(origin)] }),
   });
+  const sync = browser.storage.sync;
+  const features: Features = new Map();
+
+  const icons = new TabIcons({
+    setIcon: (tabId, state) => browser.action.setIcon({ tabId, path: iconPath(state) }),
+    mayLookUp: async () =>
+      (await browser.permissions.contains(ALL_SITES)) &&
+      (await session.status()).state === 'connected',
+    lookUp: (address) => iconFor(session, { sync, features }, address),
+  });
+  browser.tabs.onUpdated.addListener((tabId, change, tab) => {
+    if (change.status === 'loading' || change.url !== undefined) void icons.navigated(tabId);
+    if (change.status === 'complete') icons.visit(tabId, tab.url);
+  });
+  browser.tabs.onActivated.addListener(({ tabId }) => {
+    browser.tabs.get(tabId).then(
+      (tab) => {
+        icons.visit(tabId, tab.url);
+      },
+      () => undefined,
+    );
+  });
+  browser.tabs.onRemoved.addListener((tabId) => {
+    icons.closed(tabId);
+  });
 
   browser.runtime.onMessage.addListener(
     listener({
       answer: answerer(session, {
-        sync: browser.storage.sync,
+        sync,
+        features,
+        showIcon: (tabId, address, state) => icons.show(tabId, address, state),
+        image: (tabId) => ({
+          fetch: fetchPageResource,
+          inPage: async (address) => {
+            const [frame] = await browser.scripting.executeScript({
+              target: { tabId },
+              func: fetchInPage,
+              args: [address, MOST_IMAGE_BYTES],
+            });
+            return (frame?.result as InPageAnswer | undefined) ?? { failed: 'unavailable' };
+          },
+          hasAccess: (address) =>
+            browser.permissions.contains({ origins: [originPattern(new URL(address).origin)] }),
+        }),
         readPage: async (tabId) => {
           const tab = await browser.tabs.get(tabId);
           if (!canReadPage(tab.url)) return { readable: false };

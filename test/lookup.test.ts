@@ -7,7 +7,7 @@ import { SHIPPED } from './fixtures/types';
 const TAB = 'https://www.example.com/story?utm_source=feed';
 const CANONICAL = 'https://example.com/story';
 
-function item(id: string, state: 'active' | 'archived' | 'trashed', type = 'core.bookmark') {
+function item(id: string, state: 'active' | 'archived' | 'trashed' | 'revoked', type = 'core.bookmark') {
   return { id, type, title: 'A story', state, fields: ['url'] };
 }
 
@@ -65,6 +65,10 @@ describe('combine', () => {
     expect(
       combine([result(CANONICAL, [item('a', 'trashed')]), result(TAB, [item('c', 'active')])]),
     ).toMatchObject({ state: 'saved', item: { id: 'c' } });
+  });
+
+  it('passes over a revoked item', () => {
+    expect(combine([result(CANONICAL, [item('a', 'revoked')])])).toEqual({ state: 'ready' });
   });
 
   it('picks active over archived, then the earlier address, then the oldest item', () => {

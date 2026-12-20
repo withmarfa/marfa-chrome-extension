@@ -93,7 +93,7 @@ describe('the address scan', () => {
 
 // Each holds the one call that may send, so any other line that sends fails the scan. The worker hands its
 // one `fetch` to the session, which sends only to the Marfa the owner chose. `lib/page-fetch.ts` asks for a
-// resource the page names, without cookies or a referrer.
+// resource the page names, without cookies or a referrer, from the worker or from inside the page.
 const SENDS = new Map([
   ['entrypoints/background.ts', 'globalThis.fetch('],
   ['lib/page-fetch.ts', 'globalThis.fetch(url, NO_CREDENTIALS)'],

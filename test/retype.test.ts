@@ -160,17 +160,98 @@ describe('retypeBody', () => {
       type: 'acme.longread',
       properties: { url: 'https://example.com/story', title: 'Mine', body: 'Text', word_count: 1 },
     };
-    expect(retypeBody({ to: 'page', kinds: kinds(), catalog, item: longread, values: {} })).toEqual(
-      {
-        body: {
-          type: 'core.bookmark',
-          retype: true,
-          properties: {},
-          clear_properties: ['body', 'word_count'],
-        },
-        removed: { body: 'Text', word_count: 1 },
+    const values = { article_text: 'Text', word_count: 1 };
+    expect(retypeBody({ to: 'page', kinds: kinds(), catalog, item: longread, values })).toEqual({
+      body: {
+        type: 'core.bookmark',
+        retype: true,
+        properties: {},
+        clear_properties: ['body', 'word_count'],
       },
-    );
+      removed: { body: 'Text', word_count: 1 },
+    });
+  });
+
+  describe('a body the owner wrote', () => {
+    const OWNED = {
+      type: 'core.bookmark',
+      properties: { ...BOOKMARK.properties, body: 'My own summary.' },
+    };
+
+    it('is answered as replaced when the text goes on, and comes back with Undo', () => {
+      const on = retypeBody({
+        to: 'article',
+        kinds: kinds(),
+        catalog,
+        item: OWNED,
+        values: VALUES,
+      });
+      expect(on.body.properties).toMatchObject({ body: 'Once upon a time.', word_count: 4 });
+      expect(on.removed).toEqual({ body: 'My own summary.' });
+
+      const article = {
+        type: on.body.type,
+        properties: { ...OWNED.properties, ...on.body.properties },
+      };
+      const undo = retypeBody({
+        to: 'page',
+        kinds: kinds(),
+        catalog,
+        item: article,
+        values: VALUES,
+        text: on.removed,
+      });
+      expect(undo.body).toEqual({
+        type: 'core.bookmark',
+        retype: true,
+        properties: { body: 'My own summary.' },
+        clear_properties: ['word_count'],
+      });
+      expect(undo.removed).toEqual({ body: 'Once upon a time.', word_count: 4 });
+    });
+
+    it('stays when the text goes off, since it isn’t the page’s article text', () => {
+      const article = {
+        type: 'core.media.article',
+        properties: { ...OWNED.properties, word_count: 3 },
+      };
+      const off = retypeBody({
+        to: 'page',
+        kinds: kinds(),
+        catalog,
+        item: article,
+        values: VALUES,
+      });
+      expect(off.body).toEqual({
+        type: 'core.bookmark',
+        retype: true,
+        properties: { author: 'Ada Lovelace' },
+        clear_properties: ['word_count'],
+      });
+      expect(off.removed).toEqual({ word_count: 3 });
+    });
+
+    it('stays when the page no longer reads as an article', () => {
+      const off = retypeBody({ to: 'page', kinds: kinds(), catalog, item: ARTICLE, values: {} });
+      expect(off.body.clear_properties).toEqual(['word_count']);
+      expect(off.removed).toEqual({ word_count: 4 });
+    });
+
+    it('is still taken off as the article text when only its spacing differs', () => {
+      const spaced = {
+        ...ARTICLE,
+        properties: { ...ARTICLE.properties, body: '  Once upon\n\na time. ' },
+      };
+      const off = retypeBody({ to: 'page', kinds: kinds(), catalog, item: spaced, values: VALUES });
+      expect(off.body.clear_properties).toEqual(['body', 'word_count']);
+    });
+
+    it('is not answered as replaced when it already is the article text', () => {
+      const same = { ...OWNED, properties: { ...OWNED.properties, body: 'Once upon a time.' } };
+      expect(
+        retypeBody({ to: 'article', kinds: kinds(), catalog, item: same, values: VALUES }).removed,
+      ).toEqual({});
+    });
   });
 
   it('refuses to turn the text on when the page has none', () => {

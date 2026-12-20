@@ -11,6 +11,46 @@ function image(type = 'image/png', url = '') {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+/** A `fetch` that answers only when its signal aborts, and the signal `AbortSignal.timeout` gives it. */
+function stalled() {
+  const timeout = new AbortController();
+  const timeoutFor = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
+  const fetch = vi.fn(
+    (_: URL, init: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => {
+          reject(init.signal?.reason as Error);
+        });
+      }),
+  );
+  vi.stubGlobal('fetch', fetch);
+  return {
+    timeoutFor,
+    expire: () => {
+      timeout.abort(new DOMException('The operation timed out.', 'TimeoutError'));
+    },
+  };
+}
+
+describe('a request that never answers', () => {
+  it('ends after two minutes from the worker', async () => {
+    const { timeoutFor, expire } = stalled();
+    const asked = fetchPageResource('https://images.example/a.png', TAB);
+    expect(timeoutFor).toHaveBeenCalledWith(120_000);
+    expire();
+    await expect(asked).rejects.toMatchObject({ name: 'TimeoutError' });
+  });
+
+  it('ends after two minutes inside the page', async () => {
+    const { timeoutFor, expire } = stalled();
+    const asked = fetchInPage('https://images.example/a.png', 100);
+    expect(timeoutFor).toHaveBeenCalledWith(120_000);
+    expire();
+    expect(await asked).toEqual({ failed: 'unavailable' });
+  });
 });
 
 describe('fetchPageResource', () => {
@@ -23,6 +63,7 @@ describe('fetchPageResource', () => {
       referrerPolicy: 'no-referrer',
       cache: 'no-store',
       redirect: 'error',
+      signal: expect.any(AbortSignal) as unknown,
     });
   });
 

@@ -55,6 +55,20 @@ describe('imageBytes', () => {
 
   it.each([
     ['refuses the worker', () => Promise.reject(new TypeError('Failed to fetch'))],
+    [
+      'stops sending to the worker part-way',
+      () =>
+        Promise.resolve(
+          new Response(
+            new ReadableStream({
+              pull: (controller) => {
+                controller.error(new DOMException('The operation timed out.', 'TimeoutError'));
+              },
+            }),
+            { headers: { 'Content-Type': 'image/png' } },
+          ),
+        ),
+    ],
     ['answers 403 to the worker', () => Promise.resolve(new Response('no', { status: 403 }))],
   ])('fetches inside the page when the image’s site %s', async (_, fetch) => {
     const using = deps({ fetch: vi.fn(fetch) });

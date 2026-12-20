@@ -31,4 +31,18 @@ describe('keptAlive', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(ping).toHaveBeenCalledTimes(1);
   });
+
+  it('stops calling after five minutes, Chrome’s limit for one request, while the work goes on', async () => {
+    const ping = vi.fn(() => Promise.resolve());
+    const work = Promise.withResolvers<string>();
+    const kept = keptAlive(() => work.promise, ping);
+    await vi.advanceTimersByTimeAsync(299_000);
+    expect(ping).toHaveBeenCalledTimes(14);
+    await vi.advanceTimersByTimeAsync(2_000);
+    const atCeiling = ping.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(ping).toHaveBeenCalledTimes(atCeiling);
+    work.resolve('saved');
+    await expect(kept).resolves.toBe('saved');
+  });
 });

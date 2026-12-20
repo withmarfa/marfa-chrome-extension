@@ -113,7 +113,12 @@ async function fromWorker(address: string, deps: ImageDeps): Promise<Blob | null
     void response.body?.cancel();
     throw image === null ? notImage() : tooLarge();
   }
-  const blob = await readUpTo(response, MOST_IMAGE_BYTES);
+  let blob: Blob | null;
+  try {
+    blob = await readUpTo(response, MOST_IMAGE_BYTES);
+  } catch {
+    return null;
+  }
   if (blob === null) throw tooLarge();
   return checked(blob, type);
 }

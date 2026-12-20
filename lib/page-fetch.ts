@@ -1,15 +1,7 @@
 import type { InPageAnswer } from './image';
 
-/**
- * No cookies and no referrer: the site learns nothing about the owner or the page they were on. A redirect is
- * refused rather than followed, because each hop would be requested before its address could be checked.
- */
-const NO_CREDENTIALS: RequestInit = {
-  credentials: 'omit',
-  referrerPolicy: 'no-referrer',
-  cache: 'no-store',
-  redirect: 'error',
-};
+/** How long an image request, its body included, may take, well inside the five minutes Chrome gives a request. */
+const MOST_WAIT_MS = 120_000;
 
 function ipv4(host: string): number[] | null {
   const parts = host.split('.');
@@ -87,6 +79,15 @@ export async function fetchPageResource(address: string, tabAddress: string): Pr
   if (!mayReach(url, tabAddress)) {
     throw new TypeError(`${address} is on this computer or the local network`);
   }
+  // No cookies and no referrer: the site learns nothing about the owner or the page they were on. A redirect is
+  // refused rather than followed, because each hop would be requested before its address could be checked.
+  const NO_CREDENTIALS: RequestInit = {
+    credentials: 'omit',
+    referrerPolicy: 'no-referrer',
+    cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(MOST_WAIT_MS),
+  };
   const response = await globalThis.fetch(url, NO_CREDENTIALS);
   const type = response.headers.get('content-type')?.trim().toLowerCase() ?? '';
   if (!type.startsWith('image/')) {
@@ -115,6 +116,7 @@ export async function fetchInPage(address: string, most: number): Promise<InPage
     credentials: 'omit',
     referrerPolicy: 'no-referrer',
     cache: 'no-store',
+    signal: AbortSignal.timeout(120_000),
   };
   try {
     const url = new URL(address);

@@ -184,7 +184,7 @@ describe('editing a saved page', () => {
   });
 
   it('keeps what another device wrote when it turns the text off after a conflict', async () => {
-    const article = { ...PROPERTIES, body: 'Text', word_count: 1 };
+    const article = { ...PROPERTIES, body: 'Once upon a time.', word_count: 1 };
     const changed = { ...article, title: 'Renamed elsewhere', author: 'Someone' };
     const marfa = testMarfa(async (each) => {
       if (each.method === 'GET') return json({ item: stored(3, 'core.media.article', article) });
@@ -199,7 +199,7 @@ describe('editing a saved page', () => {
     expect(edited).toEqual({
       version: 7,
       type: 'core.bookmark',
-      removed: { body: 'Text', word_count: 1 },
+      removed: { body: 'Once upon a time.', word_count: 1 },
     });
     const last = marfa.sent.at(-1);
     expect(await last?.json()).toEqual({
@@ -210,5 +210,69 @@ describe('editing a saved page', () => {
       version: 6,
       version_match: 'exact',
     });
+  });
+
+  it('builds an edit queued behind a change of type on the new type', async () => {
+    const read = typeCatalog([
+      ...SHIPPED,
+      {
+        id: 'acme.read',
+        label: 'Read',
+        fields: {
+          url: { type: 'url' },
+          title: { type: 'string' },
+          body: { type: 'string' },
+          word_count: { type: 'integer' },
+          comment: { type: 'string' },
+        },
+        version: 1,
+        provenance: { origin: 'registered', plugin: null, created_by: null },
+        own_roles: [],
+        revision: 'r1',
+        creatable: true,
+      },
+    ]);
+    const owned = {
+      kinds: {
+        ...kinds,
+        article: {
+          ...kinds.article,
+          type: 'acme.read',
+          fields: { comment: { from: 'your_note' as const } },
+        },
+      },
+      catalog: () => Promise.resolve(read),
+    };
+    const { marfa, patches } = marfaWith([
+      () => saved(4, 'acme.read'),
+      () => saved(5, 'acme.read'),
+    ]);
+    const editor = new Editor();
+    await Promise.all([
+      editor.edit(marfa, request({ field: 'article', on: true }), owned),
+      editor.edit(marfa, request({ field: 'note', note: 'Mine' }), owned),
+    ]);
+    expect(patches[1]).toEqual({
+      version: 4,
+      body: { properties: { comment: 'Mine' }, version: 4, version_match: 'exact' },
+    });
+  });
+
+  it('writes a note typed just before Move to Bin first', async () => {
+    const order: string[] = [];
+    const { marfa } = marfaWith([
+      () => {
+        order.push('note');
+        return saved(4);
+      },
+    ]);
+    const editor = new Editor();
+    const note = editor.edit(marfa, request({ field: 'note', note: 'Mine' }), context);
+    const bin = editor.inTurn(ID, () => {
+      order.push('bin');
+      return Promise.resolve();
+    });
+    await Promise.all([note, bin]);
+    expect(order).toEqual(['note', 'bin']);
   });
 });

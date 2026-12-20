@@ -15,7 +15,7 @@ export type Change =
   | { field: 'tier'; tier: Tier }
   | { field: 'collection'; collection: string | null }
   | { field: 'tags'; add: string[]; remove: string[] }
-  /** `restore` is what turning the text off removed, for Undo. */
+  /** `restore` is the `removed` of the change being undone, which goes back in place of the page's text. */
   | { field: 'article'; on: boolean; restore?: Record<string, unknown> };
 
 export interface EditRequest {
@@ -32,7 +32,7 @@ export interface Edited {
   version: number;
   type: string;
   tags?: string[];
-  /** What turning Article text off removed, which Undo sends back. */
+  /** What turning Article text on or off took away from the item, which Undo sends back as `restore`. */
   removed?: Record<string, unknown>;
 }
 
@@ -103,31 +103,38 @@ async function read(marfa: Marfa, id: string): Promise<Snapshot> {
 }
 
 /**
- * Edits saved pages one change at a time. Each item's edits run in turn, and each sends the version it was made on
- * with `version_match: exact`; when Marfa says the item changed since, the change is made again on the item as it
- * now stands.
+ * Edits saved pages one change at a time. Each item's edits, and any other work given to `inTurn`, run in turn, and
+ * each edit sends the version it was made on with `version_match: exact`; when Marfa says the item changed since, the
+ * change is made again on the item as it now stands.
  */
 export class Editor {
   private readonly serial = new Serial();
-  /** The version each item reached through this worker, newer than the popup's when it edits quickly. */
-  private readonly versions = new Map<string, number>();
+  /** What each item reached through this worker, newer than the popup's when it edits quickly. */
+  private readonly reached = new Map<string, { version: number; type: string }>();
 
   edit(marfa: Marfa, request: EditRequest, context: EditContext): Promise<Edited> {
-    return this.serial.run(request.id, async () => {
+    return this.inTurn(request.id, async () => {
       const edited = await this.apply(marfa, request, context);
-      this.versions.set(request.id, edited.version);
+      this.reached.set(request.id, { version: edited.version, type: edited.type });
       return edited;
     });
   }
 
+  /** Runs `work` on the item after the edits asked before it, such as moving it to the Bin. */
+  inTurn<T>(id: string, work: () => Promise<T>): Promise<T> {
+    return this.serial.run(id, work);
+  }
+
   private async apply(marfa: Marfa, request: EditRequest, context: EditContext): Promise<Edited> {
     const { id, change } = request;
-    const known = Math.max(request.version, this.versions.get(id) ?? 0);
-    if (change.field === 'tags') return this.tags(marfa, request, change, known);
+    const reached = this.reached.get(id);
+    const known =
+      reached !== undefined && reached.version > request.version
+        ? reached
+        : { version: request.version, type: request.type };
+    if (change.field === 'tags') return this.tags(marfa, id, change, known);
     let snapshot: Snapshot =
-      change.field === 'article'
-        ? await read(marfa, id)
-        : { version: known, type: request.type, properties: {} };
+      change.field === 'article' ? await read(marfa, id) : { ...known, properties: {} };
     let catalog: Catalog | undefined;
     const catalogNow = async () => (catalog ??= await context.catalog());
     for (let tries = 1; ; tries++) {
@@ -183,9 +190,9 @@ export class Editor {
   /** Adding and removing a tag never conflicts and never moves the version, so neither sends one. */
   private async tags(
     marfa: Marfa,
-    { id, type }: EditRequest,
+    id: string,
     change: Extract<Change, { field: 'tags' }>,
-    version: number,
+    { version, type }: { version: number; type: string },
   ): Promise<Edited> {
     let tags: string[] | undefined;
     if (change.add.length > 0) {

@@ -2,21 +2,45 @@ import { ProblemError } from './problems';
 
 export const MOST_IMAGE_BYTES = 50 * 1024 * 1024;
 
-/** What the fetch inside the page answers: the bytes in base64, which crosses Chrome's messaging, or why not. */
+/**
+ * What the fetch inside the page answers: the bytes in base64, which crosses Chrome's messaging, with the address
+ * the request landed on after any redirect, or why not.
+ */
 export type InPageAnswer =
-  { base64: string; type: string } | { failed: 'unavailable' | 'too-large' };
+  { base64: string; type: string; landed: string } | { failed: 'unavailable' | 'too-large' };
 
 export interface ImageDeps {
   /** `fetchPageResource`, from the worker. */
   fetch: (address: string) => Promise<Response>;
   /** The same request made inside the page, which reaches what the page itself can. */
   inPage: (address: string) => Promise<InPageAnswer>;
+  /** `mayFetchInPage` for the tab: never an address on this computer or the local network from a public page. */
+  mayReach: (address: string) => Promise<boolean>;
   /** Whether the extension may reach the image's site from the worker. */
   hasAccess: (address: string) => Promise<boolean>;
 }
 
 const tooLarge = () => new ProblemError({ kind: 'image-too-large' });
 const notImage = () => new ProblemError({ kind: 'not-image' });
+const unreachable = () => new ProblemError({ kind: 'no-image', needsAccess: false });
+
+/** Reads a body, counting its bytes, and stops reading past `most`, sent `Content-Length` or not. */
+async function readUpTo(response: Response, most: number): Promise<Blob | null> {
+  const reader = response.body?.getReader();
+  if (reader === undefined) return new Blob([]);
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return new Blob(chunks);
+    size += value.byteLength;
+    if (size > most) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+}
 
 /**
  * Any `image/` type but SVG: an SVG is a document that can carry scripts, which Marfa would then serve from the
@@ -89,7 +113,9 @@ async function fromWorker(address: string, deps: ImageDeps): Promise<Blob | null
     void response.body?.cancel();
     throw image === null ? notImage() : tooLarge();
   }
-  return checked(await response.blob(), type);
+  const blob = await readUpTo(response, MOST_IMAGE_BYTES);
+  if (blob === null) throw tooLarge();
+  return checked(blob, type);
 }
 
 /**
@@ -101,13 +127,17 @@ export async function imageBytes(address: string, deps: ImageDeps): Promise<Blob
   const scheme = URL.canParse(address) ? new URL(address).protocol : '';
   if (scheme === 'data:') return fromDataAddress(address);
   const web = scheme === 'http:' || scheme === 'https:';
-  if (!web && scheme !== 'blob:') throw new ProblemError({ kind: 'no-image', needsAccess: false });
+  if (!web && scheme !== 'blob:') throw unreachable();
+  if (!(await deps.mayReach(address))) throw unreachable();
   if (web) {
     const blob = await fromWorker(address, deps);
     if (blob !== null) return blob;
   }
   const answer = await deps.inPage(address).catch((): InPageAnswer => ({ failed: 'unavailable' }));
-  if ('base64' in answer) return checked(new Blob([fromBase64(answer.base64)]), answer.type);
+  if ('base64' in answer) {
+    if (!(await deps.mayReach(answer.landed))) throw unreachable();
+    return checked(new Blob([fromBase64(answer.base64)]), answer.type);
+  }
   if (answer.failed === 'too-large') throw tooLarge();
   const needsAccess = web && !(await deps.hasAccess(address));
   throw new ProblemError({ kind: 'no-image', needsAccess });

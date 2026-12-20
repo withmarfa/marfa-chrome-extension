@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchPageResource, isLocalHost, mayFetchInPage } from '../lib/page-fetch';
+import { fetchInPage, fetchPageResource, isLocalHost, mayFetchInPage } from '../lib/page-fetch';
 
 const TAB = 'https://news.example/story';
 
@@ -96,6 +96,50 @@ describe('fetchPageResource', () => {
     );
     const response = await fetchPageResource('https://images.example/a.webp', TAB);
     expect(await response.text()).toBe('image');
+  });
+});
+
+describe('fetchInPage', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function stream(chunks: number, size: number) {
+    let pulled = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull: (controller) => {
+        if (pulled++ === chunks) controller.close();
+        else controller.enqueue(new Uint8Array(size).fill(65));
+      },
+    });
+    return { body, pulled: () => pulled };
+  }
+
+  it('answers the bytes in base64, with where the request landed', async () => {
+    const { body } = stream(2, 3);
+    const response = new Response(body, { headers: { 'Content-Type': 'image/png' } });
+    Object.defineProperty(response, 'url', { value: 'https://cdn.example/b.png' });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(response)),
+    );
+    expect(await fetchInPage('https://images.example/a.png', 100)).toEqual({
+      base64: btoa('AAAAAA'),
+      type: 'image/png',
+      landed: 'https://cdn.example/b.png',
+    });
+  });
+
+  it('stops reading past the limit when no length is sent', async () => {
+    const { body, pulled } = stream(1000, 10);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve(new Response(body, { headers: { 'Content-Type': 'image/png' } })),
+      ),
+    );
+    expect(await fetchInPage('https://images.example/a.png', 25)).toEqual({ failed: 'too-large' });
+    expect(pulled()).toBeLessThan(10);
   });
 });
 

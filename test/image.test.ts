@@ -9,7 +9,14 @@ function deps(change: Partial<ImageDeps> = {}) {
     fetch: vi.fn(() =>
       Promise.resolve(new Response(PNG, { headers: { 'Content-Type': 'image/png' } })),
     ),
-    inPage: vi.fn(() => Promise.resolve({ base64: PNG_BASE64, type: 'image/png' })),
+    inPage: vi.fn(() =>
+      Promise.resolve({
+        base64: PNG_BASE64,
+        type: 'image/png',
+        landed: 'https://images.example/a.png',
+      }),
+    ),
+    mayReach: vi.fn((address: string) => Promise.resolve(!address.startsWith('http://192.168.'))),
     hasAccess: vi.fn(() => Promise.resolve(true)),
     ...change,
   } satisfies ImageDeps;
@@ -131,5 +138,50 @@ describe('imageBytes', () => {
       problem: { kind: 'no-image', needsAccess: false },
     });
     expect(using.fetch).not.toHaveBeenCalled();
+  });
+
+  it('counts the bytes as they come and stops past 50 MB when no length is sent', async () => {
+    let sent = 0;
+    const chunk = new Uint8Array(1024 * 1024);
+    const body = new ReadableStream<Uint8Array>({
+      pull: (controller) => {
+        sent += chunk.byteLength;
+        controller.enqueue(chunk);
+      },
+    });
+    const using = deps({
+      fetch: vi.fn(() =>
+        Promise.resolve(new Response(body, { headers: { 'Content-Type': 'image/png' } })),
+      ),
+    });
+    await expect(imageBytes('https://images.example/endless.png', using)).rejects.toMatchObject({
+      problem: { kind: 'image-too-large' },
+    });
+    expect(sent).toBeLessThan(MOST_IMAGE_BYTES + 3 * chunk.byteLength);
+  });
+
+  it('refuses a local image from a public page without advice about access', async () => {
+    const using = deps();
+    await expect(imageBytes('http://192.168.1.4/a.png', using)).rejects.toMatchObject({
+      problem: { kind: 'no-image', needsAccess: false },
+    });
+    expect(using.fetch).not.toHaveBeenCalled();
+    expect(using.inPage).not.toHaveBeenCalled();
+  });
+
+  it('keeps nothing the page’s request got from a local address it was sent on to', async () => {
+    const using = deps({
+      fetch: vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))),
+      inPage: vi.fn(() =>
+        Promise.resolve({
+          base64: PNG_BASE64,
+          type: 'image/png',
+          landed: 'http://192.168.1.4/a.png',
+        }),
+      ),
+    });
+    await expect(imageBytes('https://images.example/a.png', using)).rejects.toMatchObject({
+      problem: { kind: 'no-image', needsAccess: false },
+    });
   });
 });

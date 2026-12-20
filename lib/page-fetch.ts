@@ -1,3 +1,5 @@
+import type { InPageAnswer } from './image';
+
 /**
  * No cookies and no referrer: the site learns nothing about the owner or the page they were on. A redirect is
  * refused rather than followed, because each hop would be requested before its address could be checked.
@@ -103,13 +105,12 @@ export function mayFetchInPage(address: string, tabAddress: string): boolean {
 
 /**
  * The same request made inside the page with `chrome.scripting.executeScript`, which reaches a `blob:` address and
- * a site that lets the page, but not the extension, read it. The worker asks `mayFetchInPage` first. Chrome sends
- * only the function's source, so it holds everything it uses. It answers the bytes in base64, which crosses Chrome's messaging as text.
+ * a site that lets the page, but not the extension, read it. It follows a redirect under Chrome's rules for the
+ * page and answers where it landed, which the worker checks with `mayFetchInPage` as it did the address. Chrome
+ * sends only the function's source, so it holds everything it uses. It answers the bytes in base64, which crosses
+ * Chrome's messaging as text.
  */
-export async function fetchInPage(
-  address: string,
-  most: number,
-): Promise<{ base64: string; type: string } | { failed: 'unavailable' | 'too-large' }> {
+export async function fetchInPage(address: string, most: number): Promise<InPageAnswer> {
   const NO_CREDENTIALS: RequestInit = {
     credentials: 'omit',
     referrerPolicy: 'no-referrer',
@@ -120,15 +121,34 @@ export async function fetchInPage(
     if (!['http:', 'https:', 'blob:'].includes(url.protocol)) return { failed: 'unavailable' };
     const response = await globalThis.fetch(url, NO_CREDENTIALS);
     if (!response.ok) return { failed: 'unavailable' };
-    if (Number(response.headers.get('Content-Length')) > most) return { failed: 'too-large' };
-    const blob = await response.blob();
-    if (blob.size > most) return { failed: 'too-large' };
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    let binary = '';
-    for (let at = 0; at < bytes.length; at += 0x8000) {
-      binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+    if (Number(response.headers.get('Content-Length')) > most) {
+      await response.body?.cancel();
+      return { failed: 'too-large' };
     }
-    return { base64: btoa(binary), type: response.headers.get('Content-Type') ?? blob.type };
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    const reader = response.body?.getReader();
+    for (;;) {
+      const read = reader === undefined ? { done: true as const } : await reader.read();
+      if (read.done) break;
+      size += read.value.byteLength;
+      if (size > most) {
+        await reader?.cancel();
+        return { failed: 'too-large' };
+      }
+      chunks.push(read.value);
+    }
+    let binary = '';
+    for (const chunk of chunks) {
+      for (let at = 0; at < chunk.length; at += 0x8000) {
+        binary += String.fromCharCode(...chunk.subarray(at, at + 0x8000));
+      }
+    }
+    return {
+      base64: btoa(binary),
+      type: response.headers.get('Content-Type') ?? '',
+      landed: response.url || address,
+    };
   } catch {
     return { failed: 'unavailable' };
   }

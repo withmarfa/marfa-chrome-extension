@@ -70,6 +70,12 @@ describe('the toolbar icon', () => {
     expect(deps.setIcon).toHaveBeenLastCalledWith(1, 'ready');
   });
 
+  it('clears the tick on every navigation, also one the worker didn’t see the tick for', async () => {
+    const { deps, tabs } = icons();
+    await tabs.navigated(1);
+    expect(deps.setIcon).toHaveBeenCalledWith(1, 'ready');
+  });
+
   it('keeps the icon plain when the lookup fails', async () => {
     const { deps, tabs } = icons({ lookUp: vi.fn(() => Promise.reject(new Error('unreachable'))) });
     tabs.visit(1, PAGE);

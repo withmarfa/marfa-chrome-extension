@@ -43,10 +43,13 @@ export class TabIcons {
     return this.deps.setIcon(tabId, state).catch(() => undefined);
   }
 
-  /** The tab began loading a page: the tick belonged to the last one. */
+  /**
+   * The tab began loading a page, or moved within one: the tick belonged to the last page. Chrome keeps a tab's
+   * icon on a move within a page, and this worker may have restarted since it set the tick, so it is always cleared.
+   */
   navigated(tabId: number): Promise<void> {
     this.cancel(tabId);
-    if (!this.shown.delete(tabId)) return Promise.resolve();
+    this.shown.delete(tabId);
     return this.deps.setIcon(tabId, 'ready').catch(() => undefined);
   }
 

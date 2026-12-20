@@ -6,7 +6,9 @@ const READING = { id: 'c1', type: 'core.collection', properties: { title: 'Readi
 
 describe('the pickers', () => {
   it('lists collections by title', async () => {
-    const marfa = testMarfa(() => json({ data: [READING, { ...READING, id: 'c2', properties: {} }], next_cursor: null }));
+    const marfa = testMarfa(() =>
+      json({ data: [READING, { ...READING, id: 'c2', properties: {} }], next_cursor: null }),
+    );
     expect(await listCollections(marfa)).toEqual([
       { id: 'c1', title: 'Reading' },
       { id: 'c2', title: null },
@@ -21,7 +23,9 @@ describe('the pickers', () => {
   });
 
   it('finds a collection by searching Marfa', async () => {
-    const marfa = testMarfa(() => json({ data: [{ item: READING, metadata: {}, relevance_score: 1 }], next_cursor: null }));
+    const marfa = testMarfa(() =>
+      json({ data: [{ item: READING, metadata: {}, relevance_score: 1 }], next_cursor: null }),
+    );
     expect(await findCollections(marfa, ' read ')).toEqual([{ id: 'c1', title: 'Reading' }]);
     const asked = new URL(marfa.sent[0]?.url ?? '');
     expect(asked.pathname).toBe('/search');

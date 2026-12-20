@@ -7,7 +7,11 @@ import { SHIPPED } from './fixtures/types';
 const TAB = 'https://www.example.com/story?utm_source=feed';
 const CANONICAL = 'https://example.com/story';
 
-function item(id: string, state: 'active' | 'archived' | 'trashed' | 'revoked', type = 'core.bookmark') {
+function item(
+  id: string,
+  state: 'active' | 'archived' | 'trashed' | 'revoked',
+  type = 'core.bookmark',
+) {
   return { id, type, title: 'A story', state, fields: ['url'] };
 }
 

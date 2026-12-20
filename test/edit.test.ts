@@ -59,7 +59,11 @@ function request(change: EditRequest['change'], version = 3): EditRequest {
 describe('editing a saved page', () => {
   it('sends the version read, to match exactly, with only the changed field', async () => {
     const { marfa, patches } = marfaWith([() => saved(4)]);
-    const edited = await new Editor().edit(marfa, request({ field: 'tier', tier: 'feed' }), context);
+    const edited = await new Editor().edit(
+      marfa,
+      request({ field: 'tier', tier: 'feed' }),
+      context,
+    );
     expect(edited).toEqual({ version: 4, type: 'core.bookmark' });
     expect(patches).toEqual([
       { version: 3, body: { tier: 'feed', version: 3, version_match: 'exact' } },
@@ -68,7 +72,11 @@ describe('editing a saved page', () => {
 
   it('reapplies only the changed field on the item as it stands after a conflict', async () => {
     const { marfa, patches } = marfaWith([() => conflict(7), () => saved(8)]);
-    const edited = await new Editor().edit(marfa, request({ field: 'tier', tier: 'feed' }), context);
+    const edited = await new Editor().edit(
+      marfa,
+      request({ field: 'tier', tier: 'feed' }),
+      context,
+    );
     expect(edited.version).toBe(8);
     expect(patches.map((patch) => patch.body)).toEqual([
       { tier: 'feed', version: 3, version_match: 'exact' },
@@ -78,7 +86,9 @@ describe('editing a saved page', () => {
 
   it('stops with a conflict after a few tries when the item keeps changing', async () => {
     let version = 3;
-    const { marfa, patches } = marfaWith(Array.from({ length: 9 }, () => () => conflict(++version)));
+    const { marfa, patches } = marfaWith(
+      Array.from({ length: 9 }, () => () => conflict(++version)),
+    );
     const attempt = new Editor().edit(marfa, request({ field: 'tier', tier: 'feed' }), context);
     await expect(attempt).rejects.toThrow(ProblemError);
     await expect(attempt).rejects.toMatchObject({ problem: { kind: 'conflict' } });
@@ -102,7 +112,12 @@ describe('editing a saved page', () => {
     const editor = new Editor();
     await editor.edit(marfa, request({ field: 'note', note: ' New note ' }), context);
     await editor.edit(marfa, request({ field: 'note', note: '' }, 4), context);
-    expect(patches.map(({ body: { properties, clear_properties } }) => ({ properties, clear_properties }))).toEqual([
+    expect(
+      patches.map(({ body: { properties, clear_properties } }) => ({
+        properties,
+        clear_properties,
+      })),
+    ).toEqual([
       { properties: { notes: 'New note' }, clear_properties: undefined },
       { properties: {}, clear_properties: ['notes'] },
     ]);
@@ -172,7 +187,11 @@ describe('editing a saved page', () => {
       { ...request({ field: 'article', on: false }), values: { page_author: 'Ada' } },
       context,
     );
-    expect(edited).toEqual({ version: 7, type: 'core.bookmark', removed: { body: 'Text', word_count: 1 } });
+    expect(edited).toEqual({
+      version: 7,
+      type: 'core.bookmark',
+      removed: { body: 'Text', word_count: 1 },
+    });
     const last = marfa.sent.at(-1);
     expect(await last?.json()).toEqual({
       type: 'core.bookmark',

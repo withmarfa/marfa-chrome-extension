@@ -60,7 +60,8 @@ export function marfaOver(
       try {
         answer = await withMarfa(use);
       } catch (error) {
-        if (error instanceof TypeError || error instanceof ContractMismatchError) throw unreachable();
+        if (error instanceof TypeError || error instanceof ContractMismatchError)
+          throw unreachable();
         throw error;
       }
       const { response } = answer;

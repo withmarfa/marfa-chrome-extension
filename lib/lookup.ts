@@ -45,13 +45,12 @@ const STATE_ORDER: Record<string, number> = { active: 0, archived: 1, trashed: 2
  */
 export function combine(results: readonly AddressResult[]): Found {
   const ranked = results
-    .flatMap((result, at) => result.items.map((item) => ({ item, at, rank: STATE_ORDER[item.state] })))
+    .flatMap((result, at) =>
+      result.items.map((item) => ({ item, at, rank: STATE_ORDER[item.state] })),
+    )
     .filter((each) => each.rank !== undefined)
     .sort(
-      (a, b) =>
-        (a.rank ?? 0) - (b.rank ?? 0) ||
-        a.at - b.at ||
-        a.item.id.localeCompare(b.item.id),
+      (a, b) => (a.rank ?? 0) - (b.rank ?? 0) || a.at - b.at || a.item.id.localeCompare(b.item.id),
     );
   const first = ranked[0]?.item;
   if (first === undefined) return { state: 'ready' };

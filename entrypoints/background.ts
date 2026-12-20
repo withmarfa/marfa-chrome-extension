@@ -2,7 +2,7 @@ import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import { originPattern } from '../lib/address';
 import { iconPath, TabIcons } from '../lib/icon';
-import { MOST_IMAGE_BYTES, type InPageAnswer } from '../lib/image';
+import { MOST_IMAGE_BYTES } from '../lib/image';
 import type { Features } from '../lib/lookup';
 import { fetchInPage, fetchPageResource } from '../lib/page-fetch';
 import { canReadPage, readPage } from '../lib/page-read';
@@ -64,7 +64,7 @@ export default defineBackground(() => {
               func: fetchInPage,
               args: [address, MOST_IMAGE_BYTES],
             });
-            return (frame?.result as InPageAnswer | undefined) ?? { failed: 'unavailable' };
+            return frame?.result ?? { failed: 'unavailable' };
           },
           hasAccess: (address) =>
             browser.permissions.contains({ origins: [originPattern(new URL(address).origin)] }),

@@ -147,22 +147,46 @@ describe('savePage', () => {
   });
 
   it('answers a page saved elsewhere since the popup looked, and saves nothing', async () => {
-    const elsewhere = { id: 'other', type: 'core.bookmark', title: null, state: 'active', fields: ['url'] };
+    const elsewhere = {
+      id: 'other',
+      type: 'core.bookmark',
+      title: null,
+      state: 'active',
+      fields: ['url'],
+    };
     const marfa = marfaWith(
       () =>
         json({
-          item: { id: 'other', type: 'core.bookmark', version: 3, state: 'active', tier: 'library', properties: { notes: 'From my phone' }, created_at: '2026-12-19T10:00:00Z', edges: {} },
+          item: {
+            id: 'other',
+            type: 'core.bookmark',
+            version: 3,
+            state: 'active',
+            tier: 'library',
+            properties: { notes: 'From my phone' },
+            created_at: '2026-12-19T10:00:00Z',
+            edges: {},
+          },
           metadata: { item_id: 'other', tags: ['phone'], extensions: {} },
         }),
       [elsewhere],
     );
     const saved = await savePage(marfa, PAGE, DRAFT, context());
-    expect(saved).toMatchObject({ existing: true, page: { id: 'other', note: 'From my phone', tags: ['phone'] } });
+    expect(saved).toMatchObject({
+      existing: true,
+      page: { id: 'other', note: 'From my phone', tags: ['phone'] },
+    });
     expect(writes(marfa)).toEqual([]);
   });
 
   it('saves a new item when the page is only in the Bin', async () => {
-    const binned = { id: 'old', type: 'core.bookmark', title: null, state: 'trashed', fields: ['url'] };
+    const binned = {
+      id: 'old',
+      type: 'core.bookmark',
+      title: null,
+      state: 'trashed',
+      fields: ['url'],
+    };
     const marfa = marfaWith(async (request) => created((await request.json()) as never), [binned]);
     const saved = await savePage(marfa, PAGE, DRAFT, context());
     expect(saved).toMatchObject({ existing: false, page: { id: ID } });
@@ -192,7 +216,12 @@ describe('savePage', () => {
 
   it('asks for Allow in Marfa when the type isn’t granted', async () => {
     const marfa = marfaWith(() =>
-      json({ error: { code: 'type_not_permitted', message: 'No.', details: { type: 'core.bookmark' } } }, 403),
+      json(
+        {
+          error: { code: 'type_not_permitted', message: 'No.', details: { type: 'core.bookmark' } },
+        },
+        403,
+      ),
     );
     await expect(savePage(marfa, PAGE, DRAFT, context())).rejects.toMatchObject({
       problem: { kind: 'not-allowed', type: 'core.bookmark' },
@@ -238,7 +267,13 @@ describe('saveLink and saveImage', () => {
 
   it('saves a link by the Link kind’s mapping', async () => {
     const marfa = testMarfa(async (request) => created((await request.json()) as never));
-    await saveLink(marfa, { address: 'https://other.example/a', text: ' Read this ' }, from, context(), ID);
+    await saveLink(
+      marfa,
+      { address: 'https://other.example/a', text: ' Read this ' },
+      from,
+      context(),
+      ID,
+    );
     expect(await marfa.sent[0]?.json()).toEqual({
       id: ID,
       type: 'core.bookmark',
@@ -263,7 +298,9 @@ describe('saveLink and saveImage', () => {
       return created((await request.json()) as never);
     });
     const image = {
-      fetch: vi.fn(() => Promise.resolve(new Response(png, { headers: { 'Content-Type': 'image/png' } }))),
+      fetch: vi.fn(() =>
+        Promise.resolve(new Response(png, { headers: { 'Content-Type': 'image/png' } })),
+      ),
       inPage: vi.fn(),
       hasAccess: vi.fn(),
     };
@@ -299,7 +336,14 @@ describe('saveLink and saveImage', () => {
       return created((await request.json()) as never);
     });
     const image = { fetch: vi.fn(), inPage: vi.fn(), hasAccess: vi.fn() };
-    await saveImage(marfa, { address: 'data:image/gif,GIF89a', alt: 'A dot' }, from, context(), image, ID);
+    await saveImage(
+      marfa,
+      { address: 'data:image/gif,GIF89a', alt: 'A dot' },
+      from,
+      context(),
+      image,
+      ID,
+    );
     const body = (await marfa.sent.at(-1)?.json()) as { properties: Record<string, unknown> };
     expect(body.properties.url).toBeUndefined();
     expect(body.properties.title).toBe('A dot');

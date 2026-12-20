@@ -73,15 +73,15 @@ export function retypeBody(input: RetypeInput): {
   const resolved = resolveKind(to, kinds[to], catalog);
   if (resolved.type === null) throw new ProblemError({ kind: 'no-type' });
   const destination = resolved.type;
-  const kept = { ...item.properties };
   const removed: Record<string, unknown> = {};
   if (to === 'page') {
     for (const name of textFields(kinds, catalog, item)) {
-      if (empty(kept[name])) continue;
-      removed[name] = kept[name];
-      delete kept[name];
+      if (!empty(item.properties[name])) removed[name] = item.properties[name];
     }
   }
+  const kept = Object.fromEntries(
+    Object.entries(item.properties).filter(([name]) => !(name in removed)),
+  );
   const mapped = mapItem({ kind: to, settings: resolved.settings, type: destination, values }).item
     .properties;
   const properties: Record<string, unknown> = {};

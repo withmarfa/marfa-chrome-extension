@@ -61,12 +61,19 @@ export async function iconFor(
   address: string,
 ): Promise<IconState> {
   const marfa = await marfaOf(session);
-  const [settings, typesUsed] = await Promise.all([loadSettings(deps.sync), loadTypesUsed(deps.sync)]);
-  const found = await findPage(marfa, { address, canonical: null }, {
-    settings,
-    typesUsed,
-    features: deps.features,
-  });
+  const [settings, typesUsed] = await Promise.all([
+    loadSettings(deps.sync),
+    loadTypesUsed(deps.sync),
+  ]);
+  const found = await findPage(
+    marfa,
+    { address, canonical: null },
+    {
+      settings,
+      typesUsed,
+      features: deps.features,
+    },
+  );
   return iconState(found);
 }
 

@@ -1,5 +1,8 @@
 /** A UUIDv7 (RFC 9562): the time in milliseconds, then random bits, so IDs sort by when they were made. */
-export function uuidv7(now = Date.now(), random = crypto.getRandomValues(new Uint8Array(10))): string {
+export function uuidv7(
+  now = Date.now(),
+  random = crypto.getRandomValues(new Uint8Array(10)),
+): string {
   const bytes = new Uint8Array(16);
   let time = now;
   for (let at = 5; at >= 0; at--) {

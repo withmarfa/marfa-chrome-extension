@@ -55,13 +55,22 @@ function usesNote(source: FieldSource): boolean {
 }
 
 /** The settings a saved item's type is read with: its kind's, or Page's defaults for a type used before. */
-function settingsFor(kinds: EditContext['kinds'], type: string): { kind: Kind; settings: KindSettings } {
+function settingsFor(
+  kinds: EditContext['kinds'],
+  type: string,
+): { kind: Kind; settings: KindSettings } {
   if (type === kinds.article.type) return { kind: 'article', settings: kinds.article };
   if (type === kinds.page.type) return { kind: 'page', settings: kinds.page };
   return { kind: 'page', settings: withType(kinds.page, type) };
 }
 
-function noteBody(snapshot: Snapshot, note: string, values: Values, kinds: EditContext['kinds'], catalog: Catalog): PatchBody {
+function noteBody(
+  snapshot: Snapshot,
+  note: string,
+  values: Values,
+  kinds: EditContext['kinds'],
+  catalog: Catalog,
+): PatchBody {
   const type = catalog.get(snapshot.type);
   if (type === undefined) throw new ProblemError({ kind: 'no-type' });
   const { kind, settings } = settingsFor(kinds, snapshot.type);
@@ -129,7 +138,9 @@ export class Editor {
           body = { tier: change.tier };
           break;
         case 'collection':
-          body = { edges: { 'in-collection': change.collection === null ? [] : [change.collection] } };
+          body = {
+            edges: { 'in-collection': change.collection === null ? [] : [change.collection] },
+          };
           break;
         case 'note':
           body = noteBody(snapshot, change.note, request.values, context.kinds, await catalogNow());
@@ -160,7 +171,9 @@ export class Editor {
           : { version: item.version, type: item.type, removed };
       } catch (error) {
         const conflict =
-          error instanceof RefusedError && error.status === 409 && error.code === 'version_conflict';
+          error instanceof RefusedError &&
+          error.status === 409 &&
+          error.code === 'version_conflict';
         if (!conflict || tries >= MOST_TRIES) throw error;
         snapshot = snapshotIn(error) ?? (await read(marfa, id));
       }
@@ -182,6 +195,8 @@ export class Editor {
         client.DELETE('/items/{id}/tags/{tag}', { params: { path: { id, tag } } }),
       ));
     }
-    return tags === undefined ? { version, type: request.type } : { version, type: request.type, tags };
+    return tags === undefined
+      ? { version, type: request.type }
+      : { version, type: request.type, tags };
   }
 }

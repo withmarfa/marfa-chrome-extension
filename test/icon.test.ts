@@ -13,9 +13,9 @@ const PAGE = 'https://example.com/story';
 
 function icons(change: Partial<TabIconDeps> = {}) {
   const deps = {
-    setIcon: vi.fn((_tab: number, _state: IconState) => Promise.resolve()),
+    setIcon: vi.fn<TabIconDeps['setIcon']>(() => Promise.resolve()),
     mayLookUp: vi.fn(() => Promise.resolve(true)),
-    lookUp: vi.fn((_address: string) => Promise.resolve<IconState>('saved')),
+    lookUp: vi.fn<TabIconDeps['lookUp']>(() => Promise.resolve('saved')),
     delayMs: 100,
     ...change,
   };

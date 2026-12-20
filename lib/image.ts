@@ -3,7 +3,8 @@ import { ProblemError } from './problems';
 export const MOST_IMAGE_BYTES = 50 * 1024 * 1024;
 
 /** What the fetch inside the page answers: the bytes in base64, which crosses Chrome's messaging, or why not. */
-export type InPageAnswer = { base64: string; type: string } | { failed: 'unavailable' | 'too-large' };
+export type InPageAnswer =
+  { base64: string; type: string } | { failed: 'unavailable' | 'too-large' };
 
 export interface ImageDeps {
   /** `fetchPageResource`, from the worker. */

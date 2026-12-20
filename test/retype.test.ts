@@ -70,7 +70,9 @@ const ARTICLE = {
 
 describe('retypeBody', () => {
   it('turns a Bookmark into an Article with its text, filling only fields it lacks', () => {
-    expect(retypeBody({ to: 'article', kinds: kinds(), catalog, item: BOOKMARK, values: VALUES })).toEqual({
+    expect(
+      retypeBody({ to: 'article', kinds: kinds(), catalog, item: BOOKMARK, values: VALUES }),
+    ).toEqual({
       body: {
         type: 'core.media.article',
         retype: true,
@@ -81,7 +83,9 @@ describe('retypeBody', () => {
   });
 
   it('turns an Article into a Bookmark, clearing exactly its text and keeping the rest', () => {
-    expect(retypeBody({ to: 'page', kinds: kinds(), catalog, item: ARTICLE, values: VALUES })).toEqual({
+    expect(
+      retypeBody({ to: 'page', kinds: kinds(), catalog, item: ARTICLE, values: VALUES }),
+    ).toEqual({
       body: {
         type: 'core.bookmark',
         retype: true,
@@ -117,7 +121,9 @@ describe('retypeBody', () => {
   });
 
   it('moves an owner’s type to the current type and back, filling a required field from its mapping', () => {
-    const owned = kinds({ page: { type: 'acme.clipping', fields: { summary: { fixed: 'Clipped' } } } });
+    const owned = kinds({
+      page: { type: 'acme.clipping', fields: { summary: { fixed: 'Clipped' } } },
+    });
     const clipping = {
       type: 'acme.clipping',
       properties: { url: 'https://example.com/story', title: 'Mine', summary: 'Kept', notes: 'n' },
@@ -129,7 +135,9 @@ describe('retypeBody', () => {
       retype: true,
       properties: { body: 'Once upon a time.', word_count: 4, author: 'Ada Lovelace' },
     });
-    expect(retypeBody({ to: 'page', kinds: owned, catalog, item: ARTICLE, values: {} }).body).toEqual({
+    expect(
+      retypeBody({ to: 'page', kinds: owned, catalog, item: ARTICLE, values: {} }).body,
+    ).toEqual({
       type: 'acme.clipping',
       retype: true,
       properties: { summary: 'Clipped' },
@@ -139,7 +147,8 @@ describe('retypeBody', () => {
 
   it('refuses before sending when a required field would stay empty', () => {
     const owned = kinds({ page: { type: 'acme.clipping' } });
-    const attempt = () => retypeBody({ to: 'page', kinds: owned, catalog, item: ARTICLE, values: {} });
+    const attempt = () =>
+      retypeBody({ to: 'page', kinds: owned, catalog, item: ARTICLE, values: {} });
     expect(attempt).toThrow(ProblemError);
     expect(attempt).toThrow(
       expect.objectContaining({ problem: { kind: 'missing-field', field: 'Summary' } }),
@@ -151,15 +160,17 @@ describe('retypeBody', () => {
       type: 'acme.longread',
       properties: { url: 'https://example.com/story', title: 'Mine', body: 'Text', word_count: 1 },
     };
-    expect(retypeBody({ to: 'page', kinds: kinds(), catalog, item: longread, values: {} })).toEqual({
-      body: {
-        type: 'core.bookmark',
-        retype: true,
-        properties: {},
-        clear_properties: ['body', 'word_count'],
+    expect(retypeBody({ to: 'page', kinds: kinds(), catalog, item: longread, values: {} })).toEqual(
+      {
+        body: {
+          type: 'core.bookmark',
+          retype: true,
+          properties: {},
+          clear_properties: ['body', 'word_count'],
+        },
+        removed: { body: 'Text', word_count: 1 },
       },
-      removed: { body: 'Text', word_count: 1 },
-    });
+    );
   });
 
   it('refuses to turn the text on when the page has none', () => {

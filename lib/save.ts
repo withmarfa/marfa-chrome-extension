@@ -49,7 +49,13 @@ export interface SaveContext {
 }
 
 export type PageSaved =
-  | { existing: false; page: SavedPage; kind: 'page' | 'article'; fallback?: Fallback; skipped: string[] }
+  | {
+      existing: false;
+      page: SavedPage;
+      kind: 'page' | 'article';
+      fallback?: Fallback;
+      skipped: string[];
+    }
   /** Saved elsewhere since the popup looked: nothing new was made. */
   | { existing: true; page: SavedPage };
 
@@ -68,9 +74,7 @@ function savedItem(item: Item): SavedItem {
  * is the caller's: Marfa answers an ID it already holds with that item, so sending again after a lost answer is safe.
  */
 async function create(marfa: Marfa, id: string, draft: ItemDraft): Promise<Item> {
-  const { item } = await marfa.send((client) =>
-    client.POST('/items', { body: { id, ...draft } }),
-  );
+  const { item } = await marfa.send((client) => client.POST('/items', { body: { id, ...draft } }));
   return item;
 }
 
@@ -83,17 +87,11 @@ function pageKind(settings: Settings, catalog: Catalog, article: boolean) {
 }
 
 /** Seam for highlights: runs after a page is first saved, as a selection made before the popup opened becomes one. */
-export function afterPageSaved(page: SavedPage, values: Values): Promise<void> {
-  void page;
-  void values;
-  return Promise.resolve();
-}
+export const afterPageSaved: (page: SavedPage, values: Values) => Promise<void> = () =>
+  Promise.resolve();
 
 /** Seam for highlights: the other items that go to the Bin with a page, and come back with Undo. */
-export function binnedWith(page: { id: string }): Promise<string[]> {
-  void page;
-  return Promise.resolve([]);
-}
+export const binnedWith: (page: { id: string }) => Promise<string[]> = () => Promise.resolve([]);
 
 function noteOf(properties: Record<string, unknown>, fields: string[]): string {
   const value = fields.map((field) => properties[field]).find((each) => typeof each === 'string');
@@ -114,12 +112,16 @@ export async function readSaved(
   const kind: Kind = item.type === article ? 'article' : 'page';
   const type = catalog.get(item.type);
   const settingsOf =
-    item.type === settings.kinds[kind].type ? settings.kinds[kind] : withType(settings.kinds.page, item.type);
+    item.type === settings.kinds[kind].type
+      ? settings.kinds[kind]
+      : withType(settings.kinds.page, item.type);
   const noteFields =
     type === undefined
       ? ['notes']
       : fieldRows(kind, settingsOf, type)
-          .filter((row) => row.source !== null && 'from' in row.source && row.source.from === 'your_note')
+          .filter(
+            (row) => row.source !== null && 'from' in row.source && row.source.from === 'your_note',
+          )
           .map((row) => row.field);
   const body = item.properties.body;
   return {

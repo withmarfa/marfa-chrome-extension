@@ -7,7 +7,11 @@ function sync() {
   const area = new MemoryArea();
   return {
     area,
-    get: async (keys: string[]) => Object.assign({}, ...(await Promise.all(keys.map((key) => area.get(key))))) as Record<string, unknown>,
+    get: async (keys: string[]) =>
+      Object.assign({}, ...(await Promise.all(keys.map((key) => area.get(key))))) as Record<
+        string,
+        unknown
+      >,
     set: (items: Record<string, unknown>) => area.set(items),
   };
 }

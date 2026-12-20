@@ -6,7 +6,9 @@ const PNG_BASE64 = btoa(String.fromCharCode(...PNG));
 
 function deps(change: Partial<ImageDeps> = {}) {
   return {
-    fetch: vi.fn(() => Promise.resolve(new Response(PNG, { headers: { 'Content-Type': 'image/png' } }))),
+    fetch: vi.fn(() =>
+      Promise.resolve(new Response(PNG, { headers: { 'Content-Type': 'image/png' } })),
+    ),
     inPage: vi.fn(() => Promise.resolve({ base64: PNG_BASE64, type: 'image/png' })),
     hasAccess: vi.fn(() => Promise.resolve(true)),
     ...change,
@@ -28,7 +30,9 @@ describe('imageBytes', () => {
   });
 
   it('decodes a data: image written as text', async () => {
-    const blob = await imageBytes('data:image/svg+xml,%3Csvg%3E', deps()).catch((error: unknown) => error);
+    const blob = await imageBytes('data:image/svg+xml,%3Csvg%3E', deps()).catch(
+      (error: unknown) => error,
+    );
     expect(blob).toMatchObject({ problem: { kind: 'not-image' } });
     const gif = await imageBytes('data:image/gif,GIF89a', deps());
     expect(await gif.text()).toBe('GIF89a');
@@ -82,7 +86,9 @@ describe('imageBytes', () => {
     ['', 'not-image'],
   ])('refuses an answer of type %s without trying the page', async (type, kind) => {
     const using = deps({
-      fetch: vi.fn(() => Promise.resolve(new Response('<html>', { headers: { 'Content-Type': type } }))),
+      fetch: vi.fn(() =>
+        Promise.resolve(new Response('<html>', { headers: { 'Content-Type': type } })),
+      ),
     });
     await expect(imageBytes('https://images.example/a.png', using)).rejects.toMatchObject({
       problem: { kind },
@@ -96,7 +102,10 @@ describe('imageBytes', () => {
       fetch: vi.fn(() =>
         Promise.resolve(
           new Response(body, {
-            headers: { 'Content-Type': 'image/png', 'Content-Length': String(MOST_IMAGE_BYTES + 1) },
+            headers: {
+              'Content-Type': 'image/png',
+              'Content-Length': String(MOST_IMAGE_BYTES + 1),
+            },
           }),
         ),
       ),

@@ -238,8 +238,17 @@ describe('the worker’s saving answers', () => {
       selection: null,
       article: { article: null, reason: 'empty' as const },
     };
-    const draft = { id: ID, note: '', tier: 'library' as const, collection: null, tags: [], articleText: false };
-    expect(await ask({ kind: 'save-page', tabId: 7, page, draft })).toMatchObject({ existing: false });
+    const draft = {
+      id: ID,
+      note: '',
+      tier: 'library' as const,
+      collection: null,
+      tags: [],
+      articleText: false,
+    };
+    expect(await ask({ kind: 'save-page', tabId: 7, page, draft })).toMatchObject({
+      existing: false,
+    });
     expect(await area.get('typesUsed')).toEqual({ typesUsed: ['core.bookmark'] });
     expect(showIcon).toHaveBeenCalledWith(7, STORY.address, 'saved');
   });
@@ -248,7 +257,9 @@ describe('the worker’s saving answers', () => {
     const { ask, showIcon } = connected((request) =>
       request.url.endsWith('/restore') ? stored('core.bookmark') : json({ ok: true }),
     );
-    expect(await ask({ kind: 'bin', tabId: 7, address: STORY.address, id: ID })).toEqual({ ids: [ID] });
+    expect(await ask({ kind: 'bin', tabId: 7, address: STORY.address, id: ID })).toEqual({
+      ids: [ID],
+    });
     expect(showIcon).toHaveBeenLastCalledWith(7, STORY.address, 'ready');
     await ask({ kind: 'restore', tabId: 7, address: STORY.address, ids: [ID] });
     expect(showIcon).toHaveBeenLastCalledWith(7, STORY.address, 'saved');
@@ -262,7 +273,12 @@ describe('the worker’s saving answers', () => {
       return stored(((await request.json()) as { type: string }).type);
     });
     const page = { address: STORY.address, title: 'A link' };
-    const saving = ask({ kind: 'save-link', link: { address: STORY.address, text: null }, page, id: ID });
+    const saving = ask({
+      kind: 'save-link',
+      link: { address: STORY.address, text: null },
+      page,
+      id: ID,
+    });
     // The popup closing drops its side of the message; nothing here cancels the request.
     answer();
     await expect(saving).resolves.toMatchObject({ id: ID });
@@ -270,7 +286,10 @@ describe('the worker’s saving answers', () => {
   });
 
   it('says signed out, and sends nothing, while not connected', async () => {
-    const worker = { ...session(true), status: vi.fn(() => Promise.resolve({ state: 'lapsed' as const, origin: MARFA })) };
+    const worker = {
+      ...session(true),
+      status: vi.fn(() => Promise.resolve({ state: 'lapsed' as const, origin: MARFA })),
+    };
     await expect(
       answerer(worker as unknown as WorkerSession, deps)({ kind: 'tags' }),
     ).rejects.toBeInstanceOf(SignedOutError);

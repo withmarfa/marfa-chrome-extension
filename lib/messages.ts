@@ -20,8 +20,7 @@ import type { Kind } from './sources';
 
 /** What the popup's lookup answers: the saved page, filled in, when Marfa has it. */
 export type Lookup =
-  | { state: 'ready'; unsupported?: true }
-  | { state: 'saved' | 'binned'; page: SavedPage };
+  { state: 'ready'; unsupported?: true } | { state: 'saved' | 'binned'; page: SavedPage };
 
 /** What a page asks the service worker, which holds the tokens and makes every request to Marfa. */
 export type Request =

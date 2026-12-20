@@ -1,0 +1,30 @@
+version: 2
+updates:
+  - package-ecosystem: 'npm'
+    directory: '/'
+    schedule:
+      interval: 'monthly'
+    groups:
+      all-npm:
+        patterns:
+          - '*'
+    # @withmarfa/client moves with the Marfa release the extension is built against.
+    ignore:
+      - dependency-name: '@withmarfa/client'
+      # typescript-eslint refuses TypeScript 7.
+      - dependency-name: 'typescript'
+        update-types: ['version-update:semver-major']
+    open-pull-requests-limit: 1
+    labels:
+      - 'dependencies'
+  - package-ecosystem: 'github-actions'
+    directory: '/'
+    schedule:
+      interval: 'monthly'
+    groups:
+      all-actions:
+        patterns:
+          - '*'
+    open-pull-requests-limit: 1
+    labels:
+      - 'dependencies'

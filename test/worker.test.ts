@@ -2,7 +2,6 @@ import { createClient } from '@withmarfa/client';
 import { describe, expect, it, vi } from 'vitest';
 import { fakeFetch, json, lookupMemory, MARFA, MemoryArea, type Handler } from './fakes';
 import { SHIPPED } from './fixtures/types';
-import type { Answers } from '../lib/messages';
 import { SignedOutError } from '../lib/session';
 import { answerer, type WorkerDeps, type WorkerSession } from '../lib/worker';
 import { WrittenText } from '../lib/written';
@@ -126,9 +125,9 @@ describe('the worker’s answers', () => {
       ),
       set: vi.fn(),
     };
-    const kinds = (await answerer(worker as unknown as WorkerSession, { ...deps, sync })({
+    const kinds = await answerer(worker as unknown as WorkerSession, { ...deps, sync })({
       kind: 'kinds',
-    })) as Answers['kinds'];
+    });
     expect(POST).toHaveBeenCalledOnce();
     expect(kinds.page).toMatchObject({ collection: kept });
     expect(kinds.page).not.toHaveProperty('missingCollection');
@@ -414,11 +413,11 @@ describe('what Settings asks the worker', () => {
       ),
       set,
     };
-    const kinds = (await answerer(worker, { ...deps, sync })({
+    const kinds = await answerer(worker, { ...deps, sync })({
       kind: 'set-type',
       of: 'link',
       type: 'core.media.article',
-    })) as Answers['set-type'];
+    });
     expect(kinds.link.type).toMatchObject({ id: 'core.media.article' });
     expect(set).toHaveBeenCalledWith({
       'kind.link': expect.objectContaining({

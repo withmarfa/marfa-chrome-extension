@@ -4,7 +4,7 @@ import type { ImageDeps } from './image';
 import { catalogOf, type Features } from './lookup';
 import { marfaOver, type Marfa } from './marfa';
 import { kindsView, withType, type KindView } from './mapping';
-import type { Answers, Lookup, Request } from './messages';
+import type { Answer, Answers, Lookup, Request } from './messages';
 import type { PageRead } from './page-read';
 import { pagePicture } from './picture';
 import {
@@ -115,9 +115,9 @@ export async function iconFor(
  * What the service worker answers each request from the extension's pages. Every write to Marfa happens here, so a
  * write the popup started finishes after the popup closes.
  */
-export function answerer(session: WorkerSession, deps: WorkerDeps) {
+export function answerer(session: WorkerSession, deps: WorkerDeps): Answer {
   const editor = new Editor();
-  return async (request: Request): Promise<Answers[Request['kind']]> => {
+  const answer = async (request: Request): Promise<Answers[Request['kind']]> => {
     switch (request.kind) {
       case 'status':
         return session.status();
@@ -238,4 +238,5 @@ export function answerer(session: WorkerSession, deps: WorkerDeps) {
       }
     }
   };
+  return answer as Answer;
 }

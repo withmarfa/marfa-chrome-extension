@@ -11,13 +11,18 @@ export interface PopupDraft extends PageDraft {
   newCollection: Collection | null;
 }
 
+/** The page an address shows: the address without its fragment, or `null` when it isn't one. */
+export function pageOf(address: string): string | null {
+  if (!URL.canParse(address)) return null;
+  const url = new URL(address);
+  url.hash = '';
+  return url.href;
+}
+
 /** A draft belongs to one page: the same address but for its fragment. */
 export function samePage(one: string, other: string): boolean {
-  if (!URL.canParse(one) || !URL.canParse(other)) return false;
-  const [a, b] = [new URL(one), new URL(other)];
-  a.hash = '';
-  b.hash = '';
-  return a.href === b.href;
+  const page = pageOf(one);
+  return page !== null && page === pageOf(other);
 }
 
 interface DraftDefaults {

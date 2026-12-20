@@ -6,11 +6,16 @@ import { iconPath, TabIcons } from '../lib/icon';
 import { MOST_IMAGE_BYTES } from '../lib/image';
 import { keptAlive } from '../lib/keep-alive';
 import type { Features } from '../lib/lookup';
+import { Menu, menuChanged } from '../lib/menu';
+import { onMenuClick } from '../lib/menu-save';
 import { fetchInPage, fetchPageResource, mayFetchInPage } from '../lib/page-fetch';
 import { canReadPage, readPage } from '../lib/page-read';
+import { drawPill, findTarget } from '../lib/pill';
 import { listener } from '../lib/router';
 import { Session } from '../lib/session';
+import { loadSettings } from '../lib/settings';
 import { unknownTypesIn } from '../lib/types-used';
+import { uuidv7 } from '../lib/uuid';
 import { answerer, iconFor } from '../lib/worker';
 import { WrittenText } from '../lib/written';
 
@@ -94,15 +99,68 @@ export default defineBackground(() => {
       });
     },
   });
+  const ping = () => browser.runtime.getPlatformInfo();
   browser.runtime.onMessage.addListener(
     listener({
-      answer: (request) =>
-        keptAlive(
-          () => answer(request),
-          () => browser.runtime.getPlatformInfo(),
-        ),
+      answer: (request) => keptAlive(() => answer(request), ping),
       ready,
       extension: { id: browser.runtime.id, origin: browser.runtime.getURL('/') },
     }),
   );
+
+  const menu = new Menu(
+    {
+      removeAll: () => browser.contextMenus.removeAll(),
+      create: (item) =>
+        new Promise((resolve, reject) => {
+          browser.contextMenus.create(item, () => {
+            const error = browser.runtime.lastError;
+            if (error) reject(new Error(error.message));
+            else resolve();
+          });
+        }),
+    },
+    () => loadSettings(sync),
+  );
+  void menu.build().catch(() => undefined);
+  browser.storage.onChanged.addListener((changes, area) => {
+    if (area === 'sync' && menuChanged(Object.keys(changes))) {
+      void menu.build().catch(() => undefined);
+    }
+  });
+  const saving = new Set<string>();
+  browser.contextMenus.onClicked.addListener((info, tab) => {
+    void ready.then(() =>
+      keptAlive(
+        () =>
+          onMenuClick(info, tab, {
+            answer,
+            readPage: (tabId) => answer({ kind: 'page-values', tabId }),
+            drafts,
+            settings: () => loadSettings(sync),
+            newId: uuidv7,
+            saving,
+            find: async (click, id) => {
+              const [frame] = await browser.scripting.executeScript({
+                target: { tabId: click.tabId, frameIds: [click.frameId] },
+                func: findTarget,
+                args: [click.kind, click.kind === 'page' ? null : click.address, id],
+              });
+              return frame?.result ?? null;
+            },
+            pill: async (click, view, id) => {
+              const draw = (frameId: number) =>
+                browser.scripting.executeScript({
+                  target: { tabId: click.tabId, frameIds: [frameId] },
+                  func: drawPill,
+                  args: [view, id],
+                });
+              // A frame from another site is out of `activeTab`'s reach; the top frame is not.
+              await draw(click.frameId).catch(() => (click.frameId === 0 ? undefined : draw(0)));
+            },
+          }),
+        ping,
+      ),
+    );
+  });
 });

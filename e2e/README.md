@@ -35,11 +35,22 @@
 - a page deleted elsewhere going back to Ready (with `MARFA_E2E_ADMIN_KEY`), an unreachable Marfa with Try Again, for Save and for Move to Bin, and a lapsed sign-in with Sign In Again;
 - Disconnect at the end, which revokes the app.
 
+`menu.ts` drives the right-click menu, clicking its items in the worker as Chrome does once the owner chooses one, and reads the pill through its closed shadow root. It checks:
+
+- the items each setting offers: Save Link and Save Image go when Link or Image is off, Save Page always stays, and the items are there again after Chrome restarts;
+- that Chrome lists every keyboard command the manifest declares;
+- Save Page before connecting, which shows a problem;
+- Save Page with the popup's draft, which saves one item with the draft's ID and note, drops the draft and sets the toolbar tick;
+- Save Link, with the link's words as the title, and the pill above the link;
+- Save Image on the page's own site (from the worker), on a site that lets only the page read it (from inside the page), and on a site that lets nobody read it, which says how to allow it and saves nothing; then, with all sites allowed, the same image from the worker;
+- Save Image of a slow image, which shows Saving… above it and then Saved in the same place, and clicked again while it saves makes no second item;
+- Disconnect at the end, which revokes the app.
+
 None runs in CI, because each needs a Marfa to sign in to.
 
 ## Run it
 
-Use a throwaway Marfa, never one that holds data you keep. Each test connects, approves and disconnects as its owner, and registers an app called Marfa for Chrome each time it runs. `save.ts` and `popup.ts` also leave the items they made in the Bin. A run that stops part-way can leave the app approved; revoke it with `marfa apps revoke`.
+Use a throwaway Marfa, never one that holds data you keep. Each test connects, approves and disconnects as its owner, and registers an app called Marfa for Chrome each time it runs. `save.ts`, `popup.ts` and `menu.ts` also leave the items they made in the Bin. A run that stops part-way can leave the app approved; revoke it with `marfa apps revoke`.
 
 1. Install Playwright's Chromium once:
 
@@ -54,14 +65,16 @@ Use a throwaway Marfa, never one that holds data you keep. Each test connects, a
    MARFA_E2E_URL=https://marfa.example.com MARFA_E2E_USERNAME=owner MARFA_E2E_PASSWORD=… pnpm test:e2e
    ```
 
-   Run `pnpm test:e2e:save` and `pnpm test:e2e:popup` the same way for the saving and popup tests.
+   Run `pnpm test:e2e:save`, `pnpm test:e2e:popup` and `pnpm test:e2e:menu` the same way for the saving, popup and menu tests.
 
 The Marfa must be reachable over `https` from this computer, and its owner must sign in with a password.
 
 - `MARFA_E2E_ADMIN_KEY=<key>`, a key with `grants.manage`, also checks that Marfa lists one Marfa for Chrome after Sign In Again is closed and signed in again. Start with no Marfa for Chrome approved (`marfa apps list`). In `popup.ts`, a key that can also purge items checks a page deleted elsewhere.
-- `MARFA_E2E_SCREENSHOTS=<folder>` saves screenshots of the Connect, Connected, Sign In Again and Settings pages there, and from `popup.ts` the popup's states, light and dark, named after the design's frames.
+- `MARFA_E2E_SCREENSHOTS=<folder>` saves screenshots of the Connect, Connected, Sign In Again and Settings pages there, from `popup.ts` the popup's states, light and dark, and from `menu.ts` the pill, each named after the design's frames.
 - `MARFA_E2E_HEADED=1` shows the browser.
 
 ## What it can't check
 
 Chrome's own prompt for host access can't be answered from a test. The copy of the extension under test is granted the Marfa's address and `http://127.0.0.1` at install instead, so `chrome.permissions.request` resolves at once, as it does after the owner chooses Allow. Refused access is checked by making the page's `chrome.permissions.request` answer `false`. The request for access to all sites is checked only as far as Settings showing it once Chrome has granted it. The checks of what access is left use a copy granted the Marfa's address and all sites at install and then started again with them optional, so both stay active. Chrome counts that grant as never made at run time, so it would prompt when Settings asks for the Marfa's address again after access to all sites turns off; the test answers that request itself, and checks only that Settings makes it. Chrome grants an address the extension removed itself without a prompt, but only when it granted that address at run time. For the same reason, an `http` address that redirects is checked only as far as the Connect page asking for the `https` address; the unit tests cover the rest.
+
+A test can't open Chrome's own context menu either, so `menu.ts` clicks an item by dispatching `contextMenus.onClicked` in the worker, after moving the pointer over what the owner would right-click. That click grants no `activeTab`; the `http://127.0.0.1` access granted at install stands in for it. All sites are allowed by starting Chrome again with `<all_urls>` in the copy's manifest.

@@ -1,10 +1,11 @@
+import { pageOf } from './draft';
 import { Editor } from './edit';
 import { iconState, type IconState } from './icon';
 import type { ImageDeps } from './image';
 import { catalogOf, type Features } from './lookup';
 import { marfaOver, type Marfa } from './marfa';
 import { kindsView, withType, type KindView } from './mapping';
-import type { Answers, Lookup, Request } from './messages';
+import type { Answer, Answers, Lookup, Request } from './messages';
 import type { PageRead } from './page-read';
 import { pagePicture } from './picture';
 import {
@@ -24,6 +25,7 @@ import {
   savePage,
   type SaveContext,
 } from './save';
+import { Serial } from './serial';
 import { SignedOutError, type Session } from './session';
 import { loadSettings, saveKind, typeIsLocked, type Settings, type SyncArea } from './settings';
 import type { Kind } from './sources';
@@ -64,13 +66,14 @@ async function contextOf(
     unknownTypes,
     written,
   }: Pick<WorkerDeps, 'sync' | 'features' | 'unknownTypes' | 'written'>,
+  also: (string | null)[] = [],
 ): Promise<SaveContext> {
   const [settings, catalog, typesUsed] = await Promise.all([
     loadSettings(sync),
     catalogOf(marfa),
     loadTypesUsed(sync),
   ]);
-  const collections = await knownCollections(marfa, settings, catalog);
+  const collections = await knownCollections(marfa, settings, catalog, also);
   return { settings, catalog, collections, typesUsed, features, unknownTypes, written };
 }
 
@@ -115,9 +118,10 @@ export async function iconFor(
  * What the service worker answers each request from the extension's pages. Every write to Marfa happens here, so a
  * write the popup started finishes after the popup closes.
  */
-export function answerer(session: WorkerSession, deps: WorkerDeps) {
+export function answerer(session: WorkerSession, deps: WorkerDeps): Answer {
   const editor = new Editor();
-  return async (request: Request): Promise<Answers[Request['kind']]> => {
+  const pageSaves = new Serial();
+  const answer = async (request: Request): Promise<Answers[Request['kind']]> => {
     switch (request.kind) {
       case 'status':
         return session.status();
@@ -163,14 +167,18 @@ export function answerer(session: WorkerSession, deps: WorkerDeps) {
         return { state: found.state, page } satisfies Lookup;
       }
       case 'save-page': {
-        const marfa = await marfaOf(session);
-        const saved = await savePage(
-          marfa,
-          request.page,
-          request.draft,
-          await contextOf(marfa, deps),
-          editor,
-        );
+        // One save of a page at a time, so the popup and the menu saving it together find each other's item.
+        const page = pageOf(request.page.address) ?? request.page.address;
+        const saved = await pageSaves.run(page, async () => {
+          const marfa = await marfaOf(session);
+          const context = await contextOf(marfa, deps, [request.draft.collection]);
+          const { collection } = request.draft;
+          const draft =
+            collection === null || context.collections.has(collection)
+              ? request.draft
+              : { ...request.draft, collection: null };
+          return savePage(marfa, request.page, draft, context, editor);
+        });
         if (!saved.existing) await rememberType(deps.sync, saved.page.type).catch(() => undefined);
         const binned = saved.page.state === 'trashed';
         await deps.showIcon(request.tabId, request.page.address, binned ? 'ready' : 'saved');
@@ -238,4 +246,5 @@ export function answerer(session: WorkerSession, deps: WorkerDeps) {
       }
     }
   };
+  return answer as Answer;
 }

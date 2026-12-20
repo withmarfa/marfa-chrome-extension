@@ -70,6 +70,9 @@ export interface Answers {
   'save-image': SavedItem;
 }
 
+/** The worker's answer to a request, typed by its kind. */
+export type Answer = <R extends Request>(request: R) => Promise<Answers[R['kind']]>;
+
 export type Reply<K extends Request['kind']> =
   { ok: true; value: Answers[K] } | { ok: false; problem: Problem | null; signedOut?: boolean };
 

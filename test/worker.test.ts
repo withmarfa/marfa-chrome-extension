@@ -2,7 +2,6 @@ import { createClient } from '@withmarfa/client';
 import { describe, expect, it, vi } from 'vitest';
 import { fakeFetch, json, lookupMemory, MARFA, MemoryArea, type Handler } from './fakes';
 import { SHIPPED } from './fixtures/types';
-import type { Answers } from '../lib/messages';
 import { SignedOutError } from '../lib/session';
 import { answerer, type WorkerDeps, type WorkerSession } from '../lib/worker';
 import { WrittenText } from '../lib/written';
@@ -126,9 +125,9 @@ describe('the worker’s answers', () => {
       ),
       set: vi.fn(),
     };
-    const kinds = (await answerer(worker as unknown as WorkerSession, { ...deps, sync })({
+    const kinds = await answerer(worker as unknown as WorkerSession, { ...deps, sync })({
       kind: 'kinds',
-    })) as Answers['kinds'];
+    });
     expect(POST).toHaveBeenCalledOnce();
     expect(kinds.page).toMatchObject({ collection: kept });
     expect(kinds.page).not.toHaveProperty('missingCollection');
@@ -193,13 +192,14 @@ const ID = '019b2f00-0000-7000-8000-000000000001';
 const STORY = { address: 'https://example.com/story', canonical: null };
 
 /** A connected worker over a Marfa that has `addresses`, finds `found` and answers the rest with `handle`. */
-function connected(handle: Handler, found: unknown[] = []) {
+function connected(handle: Handler, found: unknown[] | (() => unknown[]) = []) {
   const { fetch, sent } = fakeFetch(async (request) => {
     const path = new URL(request.url).pathname;
     if (path === '/') return json({ features: ['addresses'] });
     if (path === '/types') return json({ data: SHIPPED, next_cursor: null });
     if (path === '/items/addresses') {
-      return json({ data: [{ address: 'x', normalized: 'x', items: found, more: false }] });
+      const items = typeof found === 'function' ? found() : found;
+      return json({ data: [{ address: 'x', normalized: 'x', items, more: false }] });
     }
     return handle(request);
   });
@@ -297,6 +297,59 @@ describe('the worker’s saving answers', () => {
     });
     expect(showIcon).toHaveBeenCalledWith(7, STORY.address, 'ready');
     expect(showIcon).not.toHaveBeenCalledWith(7, STORY.address, 'saved');
+  });
+
+  it('saves into no collection when the draft’s collection isn’t in this Marfa', async () => {
+    const gone = '01a28f80-63af-71a6-a2d6-116a69ebe48d';
+    const kept = '01a28f80-63af-71a6-a2d6-116a69ebe48c';
+    const bodies: { edges?: unknown }[] = [];
+    const { ask } = connected(async (request) => {
+      if (new URL(request.url).pathname === '/items/bulk-get') {
+        return json({ data: [{ id: kept, type: 'core.collection' }] });
+      }
+      const body = (await request.json()) as { type: string; edges?: unknown };
+      bodies.push(body);
+      return stored(body.type);
+    });
+    const draft = { ...DRAFT, collection: gone };
+    const saved = await ask({ kind: 'save-page', tabId: 7, page: PAGE, draft });
+    expect(bodies[0]?.edges).toBeUndefined();
+    expect(saved).toMatchObject({ existing: false, page: { collection: null } });
+    await ask({ kind: 'save-page', tabId: 7, page: PAGE, draft: { ...draft, collection: kept } });
+    expect(bodies[1]?.edges).toEqual({ 'in-collection': [kept] });
+  });
+
+  it('makes one item when two saves of the same page with different drafts run at once', async () => {
+    const OTHER = '019b2f00-0000-7000-8000-000000000002';
+    const made: { id: string; type: string }[] = [];
+    const { ask, sent } = connected(
+      async (request) => {
+        if (request.method === 'POST') {
+          const body = (await request.json()) as { id: string; type: string };
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          made.push({ id: body.id, type: body.type });
+        }
+        const item = made[0] ?? { id: ID, type: 'core.bookmark' };
+        return json({
+          item: { ...item, version: 1, state: 'active', tier: 'library', properties: {} },
+          metadata: { item_id: item.id, tags: [], extensions: {} },
+        });
+      },
+      () => made.map((item) => ({ ...item, title: null, state: 'active', fields: ['url'] })),
+    );
+    const draft = (id: string) => ({ ...DRAFT, id });
+    const [first, second] = await Promise.all([
+      ask({ kind: 'save-page', tabId: 7, page: PAGE, draft: draft(ID) }),
+      ask({
+        kind: 'save-page',
+        tabId: 7,
+        page: { ...PAGE, address: `${STORY.address}#part-two` },
+        draft: draft(OTHER),
+      }),
+    ]);
+    expect(sent.filter((request) => new URL(request.url).pathname === '/items')).toHaveLength(1);
+    expect(first).toMatchObject({ existing: false, page: { id: ID } });
+    expect(second).toMatchObject({ existing: true, page: { id: ID } });
   });
 
   it('clears the tick on Move to Bin and puts it back on Undo', async () => {
@@ -414,11 +467,11 @@ describe('what Settings asks the worker', () => {
       ),
       set,
     };
-    const kinds = (await answerer(worker, { ...deps, sync })({
+    const kinds = await answerer(worker, { ...deps, sync })({
       kind: 'set-type',
       of: 'link',
       type: 'core.media.article',
-    })) as Answers['set-type'];
+    });
     expect(kinds.link.type).toMatchObject({ id: 'core.media.article' });
     expect(set).toHaveBeenCalledWith({
       'kind.link': expect.objectContaining({

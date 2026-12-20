@@ -28,8 +28,10 @@
 - the Ready form: the page's picture and word count, tags and their suggestions, and New Collection;
 - the draft kept for the tab, restored on reopening, and dropped when the tab goes to another page;
 - ⌘↩, which saves once and closes the popup, and moving the pointer, which keeps it open;
-- the saved page with its live edits, Article text and Undo, Move to Bin and Undo, and a page only in the Bin with Restore, after which Save makes a new item;
-- a page deleted elsewhere going back to Ready (with `MARFA_E2E_ADMIN_KEY`), an unreachable Marfa with Try Again, and a lapsed sign-in with Sign In Again;
+- the saved page with its live edits, Article text and Undo (which also remembers the choice), a tag typed without Return saved when its field loses focus, and Move to Bin and Undo, and a page only in the Bin with Restore, after which Save makes a new item;
+- closing the popup at once after turning Article text on and adding a tag, or after typing a note, with every change still reaching Marfa;
+- what is typed while Save is in flight (Marfa's answer held back for 1.5 seconds), which stays in the form and reaches Marfa;
+- a page deleted elsewhere going back to Ready (with `MARFA_E2E_ADMIN_KEY`), an unreachable Marfa with Try Again, for Save and for Move to Bin, and a lapsed sign-in with Sign In Again;
 - Disconnect at the end, which revokes the app.
 
 None runs in CI, because each needs a Marfa to sign in to.

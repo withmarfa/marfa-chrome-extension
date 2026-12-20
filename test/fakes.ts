@@ -1,6 +1,8 @@
 import { createClient } from '@withmarfa/client';
+import type { LookupMemory } from '../lib/lookup';
 import { marfaOver } from '../lib/marfa';
 import type { Area } from '../lib/session';
+import { unknownTypesIn } from '../lib/types-used';
 
 export class MemoryArea implements Area {
   readonly items = new Map<string, unknown>();
@@ -59,4 +61,9 @@ export function testMarfa(handler: Handler) {
   const { fetch, sent } = fakeFetch(handler);
   const client = createClient({ baseUrl: MARFA, credential: 'token', fetch });
   return { ...marfaOver(MARFA, (use) => use(client)), sent };
+}
+
+/** What the worker remembers about each Marfa between lookups, empty. */
+export function lookupMemory(): LookupMemory {
+  return { features: new Map(), unknownTypes: unknownTypesIn(new MemoryArea()) };
 }

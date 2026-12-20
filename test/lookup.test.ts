@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addressesOf, combine, lookUp, typesToFind } from '../lib/lookup';
 import { defaultKind } from '../lib/settings';
-import { json, MARFA, testMarfa } from './fakes';
+import { json, lookupMemory, MARFA, testMarfa } from './fakes';
 import { SHIPPED } from './fixtures/types';
 
 const TAB = 'https://www.example.com/story?utm_source=feed';
@@ -101,7 +101,7 @@ describe('lookUp', () => {
       }
       return json({ data: [result(CANONICAL, [item('a', 'active')]), result(TAB, [])] });
     });
-    const found = await lookUp(marfa, page, kinds, []);
+    const found = await lookUp(marfa, page, kinds, [], lookupMemory());
     expect(found).toMatchObject({ state: 'saved', item: { id: 'a' } });
     const asked = marfa.sent.filter((request) => request.url === `${MARFA}/items/addresses`);
     expect(asked).toHaveLength(1);
@@ -115,7 +115,10 @@ describe('lookUp', () => {
 
   it('answers Ready, and says so, when Marfa can’t find by address', async () => {
     const marfa = testMarfa(() => json({ features: [] }));
-    expect(await lookUp(marfa, page, kinds, [])).toEqual({ state: 'ready', unsupported: true });
+    expect(await lookUp(marfa, page, kinds, [], lookupMemory())).toEqual({
+      state: 'ready',
+      unsupported: true,
+    });
     expect(marfa.sent.map((request) => new URL(request.url).pathname)).toEqual(['/']);
   });
 
@@ -137,10 +140,46 @@ describe('lookUp', () => {
       page: { ...defaultKind('page'), type: 'acme.gone' },
       article: defaultKind('article'),
     };
-    expect(await lookUp(marfa, page, gone, ['acme.older'])).toEqual({ state: 'ready' });
+    expect(await lookUp(marfa, page, gone, ['acme.older'], lookupMemory())).toEqual({
+      state: 'ready',
+    });
     expect(lookups).toEqual([
       ['acme.gone', 'core.media.article', 'acme.older'],
       ['core.bookmark', 'core.media.article'],
     ]);
+  });
+
+  it('leaves out, for the rest of the session, the types this Marfa said it doesn’t have', async () => {
+    const asked: string[] = [];
+    const marfa = testMarfa(async (request) => {
+      const path = new URL(request.url).pathname;
+      asked.push(path);
+      if (path === '/') return json({ features: ['addresses'] });
+      if (path === '/types') return json({ data: SHIPPED, next_cursor: null });
+      const body = (await request.json()) as { type: string[] };
+      if (body.type.includes('acme.elsewhere')) {
+        return json({ error: { code: 'unknown_type', message: 'No.' } }, 400);
+      }
+      return json({ data: [result(CANONICAL, [])] });
+    });
+    const memory = lookupMemory();
+    await lookUp(marfa, page, kinds, ['acme.elsewhere'], memory);
+    asked.length = 0;
+    await lookUp(marfa, page, kinds, ['acme.elsewhere'], memory);
+    expect(asked).toEqual(['/items/addresses']);
+    expect(await memory.unknownTypes.of(MARFA)).toEqual(['acme.elsewhere']);
+    expect(await memory.unknownTypes.of('https://other.example')).toEqual([]);
+  });
+
+  it('remembers nothing when the type is only not allowed yet', async () => {
+    const marfa = testMarfa((request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/') return json({ features: ['addresses'] });
+      if (path === '/types') return json({ data: SHIPPED, next_cursor: null });
+      return json({ error: { code: 'type_not_permitted', message: 'No.' } }, 403);
+    });
+    const memory = lookupMemory();
+    await lookUp(marfa, page, kinds, ['acme.elsewhere'], memory).catch(() => undefined);
+    expect(await memory.unknownTypes.of(MARFA)).toEqual([]);
   });
 });

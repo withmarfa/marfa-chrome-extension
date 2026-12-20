@@ -25,7 +25,7 @@ import {
 } from './save';
 import { SignedOutError, type Session } from './session';
 import { loadSettings, type SyncArea } from './settings';
-import { loadTypesUsed, rememberType } from './types-used';
+import { loadTypesUsed, rememberType, type UnknownTypes } from './types-used';
 
 export type WorkerSession = Pick<
   Session,
@@ -39,8 +39,9 @@ export interface WorkerDeps {
   showIcon: (tabId: number, address: string, state: IconState) => Promise<void>;
   /** The ways to get an image's bytes from the tab it is in. */
   image: (tabId: number) => ImageDeps;
-  /** What each Marfa can do, shared with the tab lookups. */
+  /** What each Marfa can do and the types it doesn't have, shared with the tab lookups. */
   features: Features;
+  unknownTypes: UnknownTypes;
 }
 
 /** The owner's Marfa, while connected. */
@@ -50,20 +51,23 @@ export async function marfaOf(session: WorkerSession): Promise<Marfa> {
   return marfaOver(status.origin, (use) => session.withMarfa(use));
 }
 
-async function contextOf(marfa: Marfa, sync: SyncArea, features: Features): Promise<SaveContext> {
+async function contextOf(
+  marfa: Marfa,
+  { sync, features, unknownTypes }: Pick<WorkerDeps, 'sync' | 'features' | 'unknownTypes'>,
+): Promise<SaveContext> {
   const [settings, catalog, typesUsed] = await Promise.all([
     loadSettings(sync),
     catalogOf(marfa),
     loadTypesUsed(sync),
   ]);
   const collections = await knownCollections(marfa, settings, catalog);
-  return { settings, catalog, collections, typesUsed, features };
+  return { settings, catalog, collections, typesUsed, features, unknownTypes };
 }
 
 /** Whether the page at `address` is saved, for the toolbar icon. */
 export async function iconFor(
   session: WorkerSession,
-  deps: Pick<WorkerDeps, 'sync' | 'features'>,
+  deps: Pick<WorkerDeps, 'sync' | 'features' | 'unknownTypes'>,
   address: string,
 ): Promise<IconState> {
   const marfa = await marfaOf(session);
@@ -74,11 +78,7 @@ export async function iconFor(
   const found = await findPage(
     marfa,
     { address, canonical: null },
-    {
-      settings,
-      typesUsed,
-      features: deps.features,
-    },
+    { settings, typesUsed, features: deps.features, unknownTypes: deps.unknownTypes },
   );
   return iconState(found);
 }
@@ -116,7 +116,7 @@ export function answerer(session: WorkerSession, deps: WorkerDeps) {
         return deps.readPage(request.tabId);
       case 'lookup': {
         const marfa = await marfaOf(session);
-        const context = await contextOf(marfa, deps.sync, deps.features);
+        const context = await contextOf(marfa, deps);
         const found = await findPage(marfa, request.page, context);
         await deps.showIcon(request.tabId, request.page.address, iconState(found));
         if (found.state === 'ready') return found;
@@ -129,7 +129,8 @@ export function answerer(session: WorkerSession, deps: WorkerDeps) {
           marfa,
           request.page,
           request.draft,
-          await contextOf(marfa, deps.sync, deps.features),
+          await contextOf(marfa, deps),
+          editor,
         );
         if (!saved.existing) await rememberType(deps.sync, saved.page.type).catch(() => undefined);
         await deps.showIcon(request.tabId, request.page.address, 'saved');
@@ -148,12 +149,15 @@ export function answerer(session: WorkerSession, deps: WorkerDeps) {
         return edited;
       }
       case 'bin': {
-        const binned = await binPage(await marfaOf(session), request.id);
+        const marfa = await marfaOf(session);
+        const binned = await editor.inTurn(request.id, () => binPage(marfa, request.id));
         await deps.showIcon(request.tabId, request.address, 'ready');
         return binned;
       }
       case 'restore': {
-        const restored = await restoreItems(await marfaOf(session), request.ids);
+        const marfa = await marfaOf(session);
+        const [page = ''] = request.ids;
+        const restored = await editor.inTurn(page, () => restoreItems(marfa, request.ids));
         await deps.showIcon(request.tabId, request.address, 'saved');
         return restored;
       }
@@ -169,12 +173,12 @@ export function answerer(session: WorkerSession, deps: WorkerDeps) {
         return listTags(await marfaOf(session));
       case 'save-link': {
         const marfa = await marfaOf(session);
-        const context = await contextOf(marfa, deps.sync, deps.features);
+        const context = await contextOf(marfa, deps);
         return saveLink(marfa, request.link, request.page, context, request.id);
       }
       case 'save-image': {
         const marfa = await marfaOf(session);
-        const context = await contextOf(marfa, deps.sync, deps.features);
+        const context = await contextOf(marfa, deps);
         return saveImage(
           marfa,
           request.image,

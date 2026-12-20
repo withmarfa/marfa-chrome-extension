@@ -3,6 +3,7 @@ import { RefusedError, type Marfa } from './marfa';
 import { resolveKind } from './mapping';
 import type { KindSettings } from './settings';
 import { typeCatalog, type Catalog } from './types';
+import type { UnknownTypes } from './types-used';
 
 export type AddressedItem = components['schemas']['AddressedItem'];
 
@@ -32,9 +33,18 @@ export function addressesOf(page: PageAddress): string[] {
 
 export type PageKinds = Record<'page' | 'article', KindSettings>;
 
-/** The current Page and Article types, then those used before, so a page saved as an earlier type still reads as saved. */
-export function typesToFind(kinds: PageKinds, used: readonly string[]): string[] {
-  return [...new Set([kinds.page.type, kinds.article.type, ...used])].slice(0, MOST_TYPES);
+/**
+ * The current Page and Article types, then those used before, so a page saved as an earlier type still reads as
+ * saved, leaving out those this Marfa said it doesn't have.
+ */
+export function typesToFind(
+  kinds: PageKinds,
+  used: readonly string[],
+  unknown: readonly string[] = [],
+): string[] {
+  return [...new Set([kinds.page.type, kinds.article.type, ...used])]
+    .filter((type) => !unknown.includes(type))
+    .slice(0, MOST_TYPES);
 }
 
 const STATE_ORDER: Record<string, number> = { active: 0, archived: 1, trashed: 2 };
@@ -87,29 +97,45 @@ function find(marfa: Marfa, addresses: string[], types: string[]): Promise<Found
     .then((answer) => combine(answer.data));
 }
 
-/** Whether the page is saved, in the Bin, or not in Marfa, in one request for both addresses. */
+export interface LookupMemory {
+  features: Features;
+  unknownTypes: UnknownTypes;
+}
+
+/**
+ * Whether the page is saved, in the Bin, or not in Marfa, in one request for both addresses. When Marfa refuses a
+ * type, it asks again with the types Marfa lists, and remembers those it doesn't have so the next lookup leaves them
+ * out.
+ */
 export async function lookUp(
   marfa: Marfa,
   page: PageAddress,
   kinds: PageKinds,
   used: readonly string[],
-  features: Features = new Map(),
+  memory: LookupMemory,
 ): Promise<Found> {
-  if (!(await featuresOf(marfa, features)).has('addresses')) {
+  if (!(await featuresOf(marfa, memory.features)).has('addresses')) {
     return { state: 'ready', unsupported: true };
   }
   const addresses = addressesOf(page);
-  const types = typesToFind(kinds, used);
+  const types = typesToFind(kinds, used, await memory.unknownTypes.of(marfa.origin));
+  if (types.length === 0) return { state: 'ready' };
+  let unknownType: boolean;
   try {
     return await find(marfa, addresses, types);
   } catch (error) {
-    const refused =
-      error instanceof RefusedError &&
-      ((error.status === 400 && error.code === 'unknown_type') ||
-        (error.status === 403 && error.code === 'type_not_permitted'));
+    if (!(error instanceof RefusedError)) throw error;
+    unknownType = error.status === 400 && error.code === 'unknown_type';
+    const refused = unknownType || (error.status === 403 && error.code === 'type_not_permitted');
     if (!refused) throw error;
   }
   const catalog = await catalogOf(marfa);
+  if (unknownType) {
+    await memory.unknownTypes.add(
+      marfa.origin,
+      types.filter((type) => !catalog.has(type)),
+    );
+  }
   const known = [
     resolveKind('page', kinds.page, catalog, new Set()).type?.id,
     resolveKind('article', kinds.article, catalog, new Set()).type?.id,

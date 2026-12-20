@@ -7,6 +7,7 @@ import type { PageValues } from './page-values';
 import type { Collection, TagCount } from './pickers';
 import type { Problem } from './problems';
 import type {
+  Binned,
   FromPage,
   ImageTarget,
   LinkTarget,
@@ -55,7 +56,7 @@ export interface Answers {
   lookup: Lookup;
   'save-page': PageSaved;
   'edit-page': Edited;
-  bin: { ids: string[] };
+  bin: Binned;
   restore: SavedItem[];
   collections: Collection[];
   'new-collection': Collection;

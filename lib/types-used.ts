@@ -1,4 +1,5 @@
 import { TYPE_ID } from './scopes';
+import type { Area } from './session';
 import type { SyncArea } from './settings';
 
 const TYPES_USED = 'typesUsed';
@@ -24,4 +25,33 @@ export async function rememberType(sync: SyncArea, type: string): Promise<void> 
   if (used[0] === type) return;
   const next = [type, ...used.filter((each) => each !== type)].slice(0, MOST_TYPES_USED);
   await sync.set({ [TYPES_USED]: next });
+}
+
+/**
+ * The types each Marfa refused as unknown, by its address, kept for the browser session. `typesUsed` is synced, so a
+ * profile on another Marfa can name types this one never had.
+ */
+export interface UnknownTypes {
+  of(origin: string): Promise<string[]>;
+  add(origin: string, types: string[]): Promise<void>;
+}
+
+const UNKNOWN_TYPES = 'unknownTypes';
+
+/** `UnknownTypes` kept in `area`, which is `chrome.storage.session` in the worker. */
+export function unknownTypesIn(area: Pick<Area, 'get' | 'set'>): UnknownTypes {
+  const all = async (): Promise<Record<string, string[]>> => {
+    const stored = (await area.get(UNKNOWN_TYPES))[UNKNOWN_TYPES];
+    return stored !== null && typeof stored === 'object'
+      ? (stored as Record<string, string[]>)
+      : {};
+  };
+  return {
+    of: async (origin) => (await all())[origin] ?? [],
+    add: async (origin, types) => {
+      const stored = await all();
+      const known = new Set([...(stored[origin] ?? []), ...types]);
+      await area.set({ [UNKNOWN_TYPES]: { ...stored, [origin]: [...known] } });
+    },
+  };
 }

@@ -8,6 +8,7 @@ import { fetchInPage, fetchPageResource, mayFetchInPage } from '../lib/page-fetc
 import { canReadPage, readPage } from '../lib/page-read';
 import { listener } from '../lib/router';
 import { Session } from '../lib/session';
+import { unknownTypesIn } from '../lib/types-used';
 import { answerer, iconFor } from '../lib/worker';
 
 const ALL_SITES = { origins: ['<all_urls>'] };
@@ -26,13 +27,14 @@ export default defineBackground(() => {
   });
   const sync = browser.storage.sync;
   const features: Features = new Map();
+  const unknownTypes = unknownTypesIn(browser.storage.session);
 
   const icons = new TabIcons({
     setIcon: (tabId, state) => browser.action.setIcon({ tabId, path: iconPath(state) }),
     mayLookUp: async () =>
       (await browser.permissions.contains(ALL_SITES)) &&
       (await session.status()).state === 'connected',
-    lookUp: (address) => iconFor(session, { sync, features }, address),
+    lookUp: (address) => iconFor(session, { sync, features, unknownTypes }, address),
   });
   browser.tabs.onUpdated.addListener((tabId, change, tab) => {
     if (change.status === 'loading' || change.url !== undefined) void icons.navigated(tabId);
@@ -55,13 +57,12 @@ export default defineBackground(() => {
       answer: answerer(session, {
         sync,
         features,
+        unknownTypes,
         showIcon: (tabId, address, state) => icons.show(tabId, address, state),
         image: (tabId) => ({
           fetch: async (address) =>
             fetchPageResource(address, (await browser.tabs.get(tabId)).url ?? ''),
           inPage: async (address) => {
-            const tab = await browser.tabs.get(tabId);
-            if (!mayFetchInPage(address, tab.url ?? '')) return { failed: 'unavailable' };
             const [frame] = await browser.scripting.executeScript({
               target: { tabId },
               func: fetchInPage,
@@ -69,6 +70,8 @@ export default defineBackground(() => {
             });
             return frame?.result ?? { failed: 'unavailable' };
           },
+          mayReach: async (address) =>
+            mayFetchInPage(address, (await browser.tabs.get(tabId)).url ?? ''),
           hasAccess: (address) =>
             browser.permissions.contains({ origins: [originPattern(new URL(address).origin)] }),
         }),

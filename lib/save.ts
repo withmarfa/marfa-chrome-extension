@@ -1,8 +1,8 @@
 import type { components } from '@withmarfa/client';
-import { settingsFor } from './edit';
+import { settingsFor, type Change, type Editor } from './edit';
 import { imageBytes, type ImageDeps } from './image';
-import { lookUp, type Features, type Found } from './lookup';
-import type { Marfa } from './marfa';
+import { lookUp, type Found, type LookupMemory } from './lookup';
+import { RefusedError, type Marfa } from './marfa';
 import {
   fieldRows,
   mapItem,
@@ -13,8 +13,8 @@ import {
 } from './mapping';
 import { pageValues } from './page-read';
 import type { PageValues } from './page-values';
-import { ProblemError } from './problems';
-import type { Settings, Tier } from './settings';
+import { ProblemError, type Problem } from './problems';
+import { cleanTags, type Settings, type Tier } from './settings';
 import type { Kind, Values } from './sources';
 import type { Catalog, ResolvedType } from './types';
 import { uuidv7 } from './uuid';
@@ -49,13 +49,14 @@ export interface PageDraft {
   articleText: boolean;
 }
 
-export interface SaveContext {
+export interface SaveContext extends LookupMemory {
   settings: Settings;
   catalog: Catalog;
   /** The collections named in settings that this Marfa holds. */
   collections: ReadonlySet<string>;
   typesUsed: string[];
-  features: Features;
+  /** `afterPageSaved` unless a test gives its own. */
+  afterSaved?: typeof afterPageSaved;
 }
 
 export type PageSaved =
@@ -65,8 +66,13 @@ export type PageSaved =
       kind: 'page' | 'article';
       fallback?: Fallback;
       skipped: string[];
+      /** The page is saved, but `afterPageSaved` failed, for this reason when one is known. */
+      afterSaveFailed?: Problem | null;
     }
-  /** Saved elsewhere since the popup looked: nothing new was made. */
+  /**
+   * Nothing new was made: the page was saved elsewhere since the popup looked, or this save's own item, made by an
+   * attempt whose answer was lost, is in the Bin (`page.state` is `trashed`), which Restore brings back.
+   */
   | { existing: true; page: SavedPage };
 
 function savedItem(item: Item): SavedItem {
@@ -81,11 +87,18 @@ function savedItem(item: Item): SavedItem {
 
 /**
  * Creates the item in one request, its tags and collection edge included, so no part of it can be missing. The ID
- * is the caller's: Marfa answers an ID it already holds with that item, so sending again after a lost answer is safe.
+ * is the caller's: Marfa answers an ID it already made with that item as it stands, in any state, marked
+ * `acknowledged`, so sending again after a lost answer is safe.
  */
-async function create(marfa: Marfa, id: string, draft: ItemDraft): Promise<Item> {
-  const { item } = await marfa.send((client) => client.POST('/items', { body: { id, ...draft } }));
-  return item;
+async function create(
+  marfa: Marfa,
+  id: string,
+  draft: ItemDraft,
+): Promise<{ item: Item; acknowledged: boolean }> {
+  const { item, acknowledged } = await marfa.send((client) =>
+    client.POST('/items', { body: { id, ...draft } }),
+  );
+  return { item, acknowledged: acknowledged === true };
 }
 
 function resolved(kind: Kind, context: Pick<SaveContext, 'settings' | 'catalog' | 'collections'>) {
@@ -156,23 +169,86 @@ export async function readSaved(
 export function findPage(
   marfa: Marfa,
   page: Pick<PageValues, 'address' | 'canonical'>,
-  context: Pick<SaveContext, 'settings' | 'typesUsed' | 'features'>,
+  context: Pick<SaveContext, 'settings' | 'typesUsed' | 'features' | 'unknownTypes'>,
 ): Promise<Found> {
-  return lookUp(marfa, page, context.settings.kinds, context.typesUsed, context.features);
+  return lookUp(marfa, page, context.settings.kinds, context.typesUsed, context);
+}
+
+/** Runs `afterPageSaved`, which never fails the save it follows. */
+async function afterSave(
+  run: typeof afterPageSaved,
+  page: SavedPage,
+  values: Values,
+): Promise<{ afterSaveFailed?: Problem | null }> {
+  try {
+    await run(page, values);
+    return {};
+  } catch (error) {
+    return { afterSaveFailed: error instanceof ProblemError ? error.problem : null };
+  }
+}
+
+/** The edits that make the item Marfa holds what the draft asks for. */
+function differences(held: SavedPage, draft: PageDraft, tags: string[]): Change[] {
+  const changes: Change[] = [];
+  const note = draft.note.trim();
+  if (held.note !== note) changes.push({ field: 'note', note });
+  if (held.tier !== draft.tier) changes.push({ field: 'tier', tier: draft.tier });
+  if (held.collection !== draft.collection) {
+    changes.push({ field: 'collection', collection: draft.collection });
+  }
+  const add = tags.filter((tag) => !held.tags.includes(tag));
+  const remove = held.tags.filter((tag) => !tags.includes(tag));
+  if (add.length > 0 || remove.length > 0) changes.push({ field: 'tags', add, remove });
+  return changes;
+}
+
+/**
+ * Finishes a save whose item an earlier attempt made but whose answer was lost: the draft as it is now, through the
+ * editor, then `afterPageSaved`. Answers the item as Marfa holds it afterwards.
+ */
+async function finishLostSave(
+  marfa: Marfa,
+  page: PageValues,
+  draft: PageDraft,
+  context: SaveContext,
+  editor: Editor,
+): Promise<PageSaved> {
+  const { settings, catalog } = context;
+  let held = await readSaved(marfa, draft.id, settings, catalog);
+  let { version, type } = held;
+  for (const change of differences(held, draft, cleanTags(draft.tags))) {
+    ({ version, type } = await editor.edit(
+      marfa,
+      { id: draft.id, version, type, change, page },
+      { kinds: settings.kinds, catalog: () => Promise.resolve(catalog) },
+    ));
+  }
+  held = await readSaved(marfa, draft.id, settings, catalog);
+  const after = await afterSave(
+    context.afterSaved ?? afterPageSaved,
+    held,
+    pageValues(page, draft.note),
+  );
+  const kind = held.articleText ? 'article' : 'page';
+  return { existing: false, page: held, kind, skipped: [], ...after };
 }
 
 /**
  * Saves the page from the popup's draft. A page saved elsewhere since the popup looked is answered as it is, not
- * saved again; a page only in the Bin is saved as a new item.
+ * saved again; a page only in the Bin is saved as a new item. When an earlier attempt made the item and its answer
+ * was lost, this is still that save: the draft is applied to the item and the save finishes.
  */
 export async function savePage(
   marfa: Marfa,
   page: PageValues,
   draft: PageDraft,
   context: SaveContext,
+  editor: Editor,
 ): Promise<PageSaved> {
   const found = await findPage(marfa, page, context);
   if (found.state === 'saved') {
+    if (found.item.id === draft.id) return finishLostSave(marfa, page, draft, context, editor);
     return {
       existing: true,
       page: await readSaved(marfa, found.item.id, context.settings, context.catalog),
@@ -191,7 +267,16 @@ export async function savePage(
     }),
     type,
   );
-  const item = await create(marfa, draft.id, body);
+  const { item, acknowledged } = await create(marfa, draft.id, body);
+  if (acknowledged) {
+    if (item.state === 'trashed') {
+      return {
+        existing: true,
+        page: await readSaved(marfa, item.id, context.settings, context.catalog),
+      };
+    }
+    return finishLostSave(marfa, page, draft, context, editor);
+  }
   const saved: SavedPage = {
     ...savedItem(item),
     note: draft.note.trim(),
@@ -200,8 +285,8 @@ export async function savePage(
     articleText: kind === 'article',
     savedAt: item.created_at,
   };
-  await afterPageSaved(saved, values);
-  const answer: PageSaved = { existing: false, page: saved, kind, skipped };
+  const after = await afterSave(context.afterSaved ?? afterPageSaved, saved, values);
+  const answer: PageSaved = { existing: false, page: saved, kind, skipped, ...after };
   if (fallback !== undefined) answer.fallback = fallback;
   return answer;
 }
@@ -227,7 +312,7 @@ async function saveKind(
 ): Promise<SavedItem> {
   const { type, settings } = resolved(kind, context);
   const { item } = complete(mapItem({ kind, settings, type, values }), type);
-  return savedItem(await create(marfa, id, item));
+  return savedItem((await create(marfa, id, item)).item);
 }
 
 export interface LinkTarget {
@@ -306,24 +391,57 @@ export async function saveImage(
 /** Marfa's limit on the items one `trash-named` request moves. */
 const MOST_TRASHED = 20;
 
-/** Moves the page to the Bin, with whatever goes with it, and answers every item moved, for Undo. */
-export async function binPage(marfa: Marfa, id: string): Promise<{ ids: string[] }> {
-  const ids = [id, ...(await binnedWith({ id }))];
+/** What Move to Bin moved, for Undo, and what it could not move when a later request failed. */
+export interface Binned {
+  ids: string[];
+  notBinned?: { ids: string[]; problem: Problem | null };
+}
+
+/**
+ * Moves the page to the Bin, with whatever goes with it, and answers every item moved, for Undo. Marfa moves each
+ * request's items all or none; the page goes in the first, so when that fails nothing moved.
+ */
+export async function binPage(
+  marfa: Marfa,
+  id: string,
+  goesWith: typeof binnedWith = binnedWith,
+): Promise<Binned> {
+  const ids = [id, ...(await goesWith({ id }))];
   for (let at = 0; at < ids.length; at += MOST_TRASHED) {
     const items = ids.slice(at, at + MOST_TRASHED).map((each) => ({ id: each }));
-    await marfa.send((client) => client.POST('/items/trash-named', { body: { items } }));
+    try {
+      await marfa.send((client) => client.POST('/items/trash-named', { body: { items } }));
+    } catch (error) {
+      if (at === 0) throw error;
+      const problem = error instanceof ProblemError ? error.problem : null;
+      return { ids: ids.slice(0, at), notBinned: { ids: ids.slice(at), problem } };
+    }
   }
   return { ids };
 }
 
-/** Undo of Move to Bin: each item comes back alone, the page first. */
+function alreadyRestored(error: unknown): boolean {
+  return (
+    error instanceof RefusedError && error.status === 400 && error.code === 'invalid_transition'
+  );
+}
+
+/** Undo of Move to Bin: each item comes back alone, the page first. An item already out of the Bin counts as restored. */
 export async function restoreItems(marfa: Marfa, ids: string[]): Promise<SavedItem[]> {
   const restored: SavedItem[] = [];
   for (const id of ids) {
-    const answer = await marfa.send((client) =>
-      client.POST('/items/{id}/restore', { params: { path: { id } } }),
-    );
-    if ('item' in answer) restored.push(savedItem(answer.item));
+    try {
+      const answer = await marfa.send((client) =>
+        client.POST('/items/{id}/restore', { params: { path: { id } } }),
+      );
+      if ('item' in answer) restored.push(savedItem(answer.item));
+    } catch (error) {
+      if (!alreadyRestored(error)) throw error;
+      const { item } = await marfa.send((client) =>
+        client.GET('/items/{id}', { params: { path: { id }, query: { state: 'any' } } }),
+      );
+      restored.push(savedItem(item));
+    }
   }
   return restored;
 }

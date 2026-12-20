@@ -3,6 +3,7 @@ import type { Request } from '../lib/messages';
 import type { PageValues } from '../lib/page-values';
 import { listener } from '../lib/router';
 import { answerer, type WorkerDeps, type WorkerSession } from '../lib/worker';
+import { lookupMemory } from './fakes';
 
 const EXTENSION = {
   id: 'mkcmhkdbkmdahgcomfagibpelcbfande',
@@ -106,8 +107,13 @@ describe('the worker’s messages', () => {
         sync: { get: vi.fn(() => Promise.resolve({})), set: vi.fn() },
         readPage: vi.fn(() => Promise.resolve({ readable: false as const })),
         showIcon: vi.fn(refused),
-        image: vi.fn(() => ({ fetch: refused, inPage: refused, hasAccess: refused })),
-        features: new Map(),
+        image: vi.fn(() => ({
+          fetch: refused,
+          inPage: refused,
+          mayReach: refused,
+          hasAccess: refused,
+        })),
+        ...lookupMemory(),
       } satisfies WorkerDeps;
       const answer = answerer(session, deps);
       const listen = listener({ answer, ready: Promise.resolve(), extension: EXTENSION });

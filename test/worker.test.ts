@@ -1,6 +1,6 @@
 import { createClient } from '@withmarfa/client';
 import { describe, expect, it, vi } from 'vitest';
-import { fakeFetch, json, MARFA, MemoryArea, type Handler } from './fakes';
+import { fakeFetch, json, lookupMemory, MARFA, MemoryArea, type Handler } from './fakes';
 import { SHIPPED } from './fixtures/types';
 import type { Answers } from '../lib/messages';
 import { SignedOutError } from '../lib/session';
@@ -11,7 +11,7 @@ const deps = {
   readPage: vi.fn(),
   showIcon: vi.fn(),
   image: vi.fn(),
-  features: new Map(),
+  ...lookupMemory(),
 } satisfies WorkerDeps;
 
 function session(confirmed: boolean) {
@@ -203,7 +203,7 @@ function connected(handle: Handler, found: unknown[] = []) {
     ...deps,
     sync,
     showIcon,
-    features: new Map(),
+    ...lookupMemory(),
   });
   return { ask, sent, showIcon, area };
 }

@@ -23,28 +23,85 @@ describe('changes to a saved page', () => {
     expect(edits.item.version).toBe(5);
   });
 
-  it('sends changes made during a request after it, the latest of each field', async () => {
+  it('sends a change made while another is in flight at once, without waiting for it', async () => {
     let finish: (edited: Edited) => void = () => undefined;
     const send = vi.fn(
       (item: LiveItem, change: Change) =>
         new Promise<Edited>((resolve) => {
-          if (change.field === 'note' && change.note === 'R') finish = resolve;
+          if (change.field === 'article') finish = resolve;
           else resolve(answered(item.version + 1));
         }),
     );
     const edits = new LiveEdits(ITEM, send);
-    const first = edits.change({ field: 'note', note: 'R' });
-    await vi.waitFor(() => {
-      expect(send).toHaveBeenCalledOnce();
-    });
-    const second = edits.change({ field: 'note', note: 'Re' });
-    const third = edits.change({ field: 'note', note: 'Read' });
-    finish(answered(4));
-    await Promise.all([first, second, third]);
-    expect(send.mock.calls.map(([, change]) => change)).toEqual([
-      { field: 'note', note: 'R' },
-      { field: 'note', note: 'Read' },
+    const article = edits.change({ field: 'article', on: true });
+    const tags = edits.change({ field: 'tags', add: ['trains'], remove: [] });
+    expect(send.mock.calls.map(([item, change]) => [item.version, change.field])).toEqual([
+      [3, 'article'],
+      [3, 'tags'],
     ]);
+    await tags;
+    expect(edits.waiting).toBe(true);
+    finish(answered(5));
+    await article;
+    expect(edits.waiting).toBe(false);
+    expect(edits.item.version).toBe(5);
+  });
+
+  it('keeps the newest version when answers come back out of order', async () => {
+    const answers: ((edited: Edited) => void)[] = [];
+    const edits = new LiveEdits(
+      ITEM,
+      () =>
+        new Promise<Edited>((resolve) => {
+          answers.push(resolve);
+        }),
+    );
+    const first = edits.change({ field: 'tier', tier: 'feed' });
+    const second = edits.change({ field: 'note', note: 'Later' });
+    answers[1]?.(answered(5));
+    await second;
+    answers[0]?.(answered(4));
+    await first;
+    expect(edits.item.version).toBe(5);
+  });
+
+  it('drops a failed change when a newer change to the same field was sent after it', async () => {
+    let fail: (error: Error) => void = () => undefined;
+    const send = vi.fn(
+      (item: LiveItem, change: Change) =>
+        new Promise<Edited>((resolve, reject) => {
+          if (change.field === 'tier' && change.tier === 'feed') fail = reject;
+          else resolve(answered(item.version + 1));
+        }),
+    );
+    const edits = new LiveEdits(ITEM, send);
+    const first = edits.change({ field: 'tier', tier: 'feed' });
+    await edits.change({ field: 'tier', tier: 'library' });
+    fail(new Error('unreachable'));
+    await expect(first).rejects.toThrow('unreachable');
+    expect(edits.waiting).toBe(false);
+  });
+
+  it('keeps only the tags of a failed change that no newer change touched', async () => {
+    let fail: (error: Error) => void = () => undefined;
+    const send = vi.fn(
+      (item: LiveItem, change: Change) =>
+        new Promise<Edited>((resolve, reject) => {
+          if (change.field === 'tags' && change.add.includes('night')) fail = reject;
+          else resolve(answered(item.version));
+        }),
+    );
+    const edits = new LiveEdits(ITEM, send);
+    const first = edits.change({ field: 'tags', add: ['trains', 'night'], remove: ['old'] });
+    await edits.change({ field: 'tags', add: [], remove: ['night'] });
+    fail(new Error('unreachable'));
+    await expect(first).rejects.toThrow('unreachable');
+    await edits.retry();
+    expect(send.mock.calls.at(-1)?.[1]).toEqual({
+      field: 'tags',
+      add: ['trains'],
+      remove: ['old'],
+    });
   });
 
   it('keeps a change Marfa didn’t take, and sends it with the next one', async () => {

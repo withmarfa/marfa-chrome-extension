@@ -114,9 +114,14 @@ export class Editor {
   /** What each item reached through this worker, newer than the popup's when it edits quickly. */
   private readonly reached = new Map<string, { version: number; type: string }>();
 
-  edit(marfa: Marfa, request: EditRequest, context: EditContext): Promise<Edited> {
+  /** Takes its turn before `marfa` and `context` settle, so edits run in the order they were asked for. */
+  edit(
+    marfa: Marfa | Promise<Marfa>,
+    request: EditRequest,
+    context: EditContext | Promise<EditContext>,
+  ): Promise<Edited> {
     return this.inTurn(request.id, async () => {
-      const edited = await this.apply(marfa, request, context);
+      const edited = await this.apply(await marfa, request, await context);
       this.reached.set(request.id, { version: edited.version, type: edited.type });
       return edited;
     });

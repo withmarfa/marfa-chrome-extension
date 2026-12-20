@@ -227,7 +227,7 @@ function connected(handle: Handler, found: unknown[] = []) {
     showIcon,
     ...lookupMemory(),
   });
-  return { ask, sent, showIcon, area };
+  return { ask, sent, showIcon, area, worker };
 }
 
 function stored(type: string, state = 'active') {
@@ -329,6 +329,41 @@ describe('the worker’s saving answers', () => {
     answer();
     await expect(saving).resolves.toMatchObject({ id: ID });
     expect(sent.filter((request) => request.method === 'POST')).toHaveLength(1);
+  });
+
+  it('runs edits to one item in the order they arrive, however long each takes to start', async () => {
+    let version = 3;
+    const tiers: string[] = [];
+    const { ask, worker } = connected(async (request) => {
+      const body = (await request.json()) as { tier: string };
+      tiers.push(body.tier);
+      return json({
+        item: {
+          id: ID,
+          type: 'core.bookmark',
+          version: ++version,
+          state: 'active',
+          tier: body.tier,
+        },
+      });
+    });
+    worker.status.mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return { state: 'connected' as const, origin: MARFA, username: 'ada', scope: '' };
+    });
+    const edit = (tier: 'feed' | 'library') =>
+      ask({
+        kind: 'edit-page',
+        edit: {
+          id: ID,
+          version: 3,
+          type: 'core.bookmark',
+          change: { field: 'tier', tier },
+          page: PAGE,
+        },
+      });
+    await Promise.all([edit('feed'), edit('library')]);
+    expect(tiers).toEqual(['feed', 'library']);
   });
 
   it('says signed out, and sends nothing, while not connected', async () => {

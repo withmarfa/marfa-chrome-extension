@@ -229,7 +229,7 @@ async function readItem(marfa: Marfa, id: string, state?: string): Promise<Item>
   return item;
 }
 
-/** The highlight out of the Bin, read only once it is known to be a highlight of the page. */
+/** The highlight's version and type, read out of the Bin, refused unless Marfa holds it as a highlight of the page. */
 export async function highlightOfPage(
   marfa: Marfa,
   id: string,

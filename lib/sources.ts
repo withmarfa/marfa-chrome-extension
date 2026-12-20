@@ -13,7 +13,7 @@ interface ValueInfo {
   /** Filled by the extension for a locked field and never offered as a choice. */
   internal?: true;
   notInTemplates?: true;
-  /** Kept as it is, whitespace included: Marfa compares it with the page's text character for character. */
+  /** Kept as it is, whitespace included: Marfa stores it as sent, and finding the passage compares it exactly. */
   verbatim?: true;
 }
 

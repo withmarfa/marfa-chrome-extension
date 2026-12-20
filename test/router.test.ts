@@ -63,6 +63,7 @@ const SAMPLES: { [K in Request['kind']]: Extract<Request, { kind: K }> } = {
   collections: { kind: 'collections' },
   'new-collection': { kind: 'new-collection', title: 'Reading', id: ITEM },
   tags: { kind: 'tags' },
+  'set-type': { kind: 'set-type', of: 'link', type: 'core.bookmark' },
   'save-link': { kind: 'save-link', link: { address: `${STORY}/next`, text: null }, page: FROM },
   'save-image': {
     kind: 'save-image',

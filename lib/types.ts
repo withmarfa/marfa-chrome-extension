@@ -116,8 +116,8 @@ const NOT_OFFERED = /^(system|app|marfa)\./;
 
 /**
  * Whether items of a kind can be saved as `type`: one a person can create, with a URL field for a page, an
- * article or a link and a stored file for an image. A file type takes only an image, whose bytes it holds, and a
- * container, such as a series, isn't a page.
+ * article or a link, and an image file type for an image. A file type takes only an image, whose bytes it holds,
+ * and a container, such as a series, isn't a page.
  */
 export function suits(kind: Kind, type: ResolvedType): boolean {
   if (!type.creatable || NOT_OFFERED.test(type.id)) return false;
@@ -126,7 +126,7 @@ export function suits(kind: Kind, type: ResolvedType): boolean {
     case 'highlight':
       return type.id === 'core.highlight';
     case 'image':
-      return isFile;
+      return isFile && type.chain.includes('core.file.image');
     default:
       return !isFile && !type.container && type.fields.get('url')?.type === 'url';
   }

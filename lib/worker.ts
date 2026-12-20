@@ -3,7 +3,7 @@ import { iconState, type IconState } from './icon';
 import type { ImageDeps } from './image';
 import { catalogOf, type Features } from './lookup';
 import { marfaOver, type Marfa } from './marfa';
-import { kindsView } from './mapping';
+import { kindsView, withType, type KindView } from './mapping';
 import type { Answers, Lookup, Request } from './messages';
 import type { PageRead } from './page-read';
 import { pagePicture } from './picture';
@@ -25,7 +25,9 @@ import {
   type SaveContext,
 } from './save';
 import { SignedOutError, type Session } from './session';
-import { loadSettings, type SyncArea } from './settings';
+import { loadSettings, saveKind, typeIsLocked, type Settings, type SyncArea } from './settings';
+import type { Kind } from './sources';
+import { suits, type Catalog } from './types';
 import { loadTypesUsed, rememberType, type UnknownTypes } from './types-used';
 import type { WrittenText } from './written';
 
@@ -70,6 +72,18 @@ async function contextOf(
   ]);
   const collections = await knownCollections(marfa, settings, catalog);
   return { settings, catalog, collections, typesUsed, features, unknownTypes, written };
+}
+
+async function kindsOf(
+  session: WorkerSession,
+  marfa: Marfa,
+  settings: Settings,
+  catalog: Catalog,
+): Promise<Record<Kind, KindView>> {
+  const collections = await knownCollections(marfa, settings, catalog);
+  const status = await session.status();
+  const scope = status.state === 'none' ? '' : status.scope;
+  return kindsView(settings, catalog, collections, scope);
 }
 
 /** Marks `promise` handled now, for one awaited only after earlier work in the item's turn. */
@@ -121,10 +135,19 @@ export function answerer(session: WorkerSession, deps: WorkerDeps) {
       case 'kinds': {
         const marfa = await marfaOf(session);
         const [settings, catalog] = await Promise.all([loadSettings(deps.sync), catalogOf(marfa)]);
-        const collections = await knownCollections(marfa, settings, catalog);
-        const status = await session.status();
-        const scope = status.state === 'none' ? '' : status.scope;
-        return kindsView(settings, catalog, collections, scope);
+        return kindsOf(session, marfa, settings, catalog);
+      }
+      case 'set-type': {
+        const marfa = await marfaOf(session);
+        const [settings, catalog] = await Promise.all([loadSettings(deps.sync), catalogOf(marfa)]);
+        const type = catalog.get(request.type);
+        if (typeIsLocked(request.of) || type === undefined || !suits(request.of, type)) {
+          throw new Error(`${request.type} can't hold this kind.`);
+        }
+        const kind = withType(request.of, settings.kinds[request.of], catalog, type.id);
+        await saveKind(deps.sync, request.of, kind);
+        const saved = { ...settings, kinds: { ...settings.kinds, [request.of]: kind } };
+        return kindsOf(session, marfa, saved, catalog);
       }
       case 'page-values':
         return deps.readPage(request.tabId);

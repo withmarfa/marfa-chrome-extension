@@ -503,6 +503,11 @@ describe('kindsView', () => {
     expect(view.image.choices.map((choice) => choice.id)).not.toContain('core.bookmark');
   });
 
+  it('offers Image only the image file type and the types that extend it', () => {
+    const ids = kindsView(allKinds(), catalog, NONE, FULL).image.choices.map((c) => c.id);
+    expect(ids).toEqual(['core.file.image', 'rss.picture']);
+  });
+
   it.each(['page', 'article', 'link'] as const)(
     'offers %s no type an item can be in, such as Series',
     (kind) => {

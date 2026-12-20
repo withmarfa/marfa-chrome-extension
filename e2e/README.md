@@ -9,7 +9,8 @@
 - one refresh shared by three pages that need a token at the same moment;
 - a 429 and an HTML 403 from the token endpoint, which keep the sign-in, and Marfa's own `invalid_grant`, after a reused refresh token and after the approval is revoked, which lapses it;
 - Sign In Again, closing its window, and signing in again with the same client;
-- asking Marfa for one more type, Disconnect, and Change Address.
+- asking Marfa for one more type, Disconnect, and Change Address;
+- the host access left behind: turning off access to all sites asks for the Marfa's address again, and Disconnect and Change Address give back the address's access but keep access to all sites.
 
 `save.ts` connects the same way, then saves through the service worker, asking it as the popup and the right-click menu will. It serves a page and its images from this computer, and checks:
 
@@ -63,4 +64,4 @@ The Marfa must be reachable over `https` from this computer, and its owner must 
 
 ## What it can't check
 
-Chrome's own prompt for host access can't be answered from a test. The copy of the extension under test is granted the Marfa's address and `http://127.0.0.1` at install instead, so `chrome.permissions.request` resolves at once, as it does after the owner chooses Allow. Refused access is checked by making the page's `chrome.permissions.request` answer `false`. The request for access to all sites is checked only as far as Settings showing it once Chrome has granted it. For the same reason, an `http` address that redirects is checked only as far as the Connect page asking for the `https` address; the unit tests cover the rest.
+Chrome's own prompt for host access can't be answered from a test. The copy of the extension under test is granted the Marfa's address and `http://127.0.0.1` at install instead, so `chrome.permissions.request` resolves at once, as it does after the owner chooses Allow. Refused access is checked by making the page's `chrome.permissions.request` answer `false`. The request for access to all sites is checked only as far as Settings showing it once Chrome has granted it. The checks of what access is left use a copy granted the Marfa's address and all sites at install and then started again with them optional, so both stay active. Chrome counts that grant as never made at run time, so it would prompt when Settings asks for the Marfa's address again after access to all sites turns off; the test answers that request itself, and checks only that Settings makes it. Chrome grants an address the extension removed itself without a prompt, but only when it granted that address at run time. For the same reason, an `http` address that redirects is checked only as far as the Connect page asking for the `https` address; the unit tests cover the rest.

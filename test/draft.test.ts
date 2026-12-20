@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryArea } from './fakes';
-import { Drafts, knownCollection, newDraft, samePage, toSend, type PopupDraft } from '../lib/draft';
+import {
+  afterSave,
+  Drafts,
+  knownCollection,
+  newDraft,
+  readyDraft,
+  samePage,
+  toSend,
+  type PopupDraft,
+} from '../lib/draft';
 import { MOST_COLLECTIONS } from '../lib/pickers';
+import type { SavedPage } from '../lib/save';
 
 const PAGE = 'https://example.com/story?id=4';
 
@@ -178,5 +188,148 @@ describe('the chosen collection', () => {
       title: null,
     }));
     expect(knownCollection({ ...DRAFT, collection: 'c-far' }, many).collection).toBe('c-far');
+  });
+});
+
+const SAVED: SavedPage = {
+  id: '0193a0b4-0000-7000-8000-0000000000a1',
+  version: 1,
+  type: 'core.bookmark',
+  state: 'active',
+  tier: 'feed',
+  note: 'Read on the train',
+  collection: DRAFT.collection,
+  tags: ['trains'],
+  articleText: true,
+  savedAt: '2026-12-01T10:00:00Z',
+};
+
+describe('the draft’s ID', () => {
+  it('stays while the page is not saved', () => {
+    expect(readyDraft(DRAFT, null)).toBe(DRAFT);
+  });
+
+  it('is new once a saved page leaves, after Move to Bin or a delete elsewhere, keeping the form', () => {
+    const shown = { ...SAVED, note: 'Edited', tags: ['night'] };
+    const next = readyDraft({ ...DRAFT, newCollection: { id: 'c9', title: 'Old' } }, shown);
+    expect(next.id).not.toBe(DRAFT.id);
+    expect(next.id).not.toBe(SAVED.id);
+    expect(next).toEqual({
+      id: next.id,
+      note: 'Edited',
+      tier: 'feed',
+      collection: DRAFT.collection,
+      tags: ['night'],
+      articleText: true,
+      newCollection: null,
+    });
+  });
+
+  it('is new after Save', () => {
+    const after = afterSave(
+      { existing: false, page: SAVED, kind: 'page', skipped: [] },
+      DRAFT,
+      DRAFT,
+    );
+    expect(after.draft.id).not.toBe(DRAFT.id);
+    expect(after.draft.newCollection).toBeNull();
+  });
+});
+
+describe('what Save answers', () => {
+  const now = new Date('2026-12-20T09:00:00Z');
+
+  it('reads a save found in the Bin as In the Bin, with a new draft ID', () => {
+    const page = { ...SAVED, state: 'trashed' as const };
+    const after = afterSave({ existing: true, page }, DRAFT, DRAFT, now);
+    expect(after).toMatchObject({ kind: 'in-bin', page });
+    expect(after.draft.id).not.toBe(DRAFT.id);
+  });
+
+  it('dates a new save now, and a page saved before when it was saved', () => {
+    const made = afterSave(
+      { existing: false, page: SAVED, kind: 'page', skipped: [] },
+      DRAFT,
+      DRAFT,
+      now,
+    );
+    const found = afterSave({ existing: true, page: SAVED }, DRAFT, DRAFT, now);
+    expect(made).toMatchObject({ kind: 'saved', savedAt: now, changes: [] });
+    expect(found).toMatchObject({ kind: 'saved', savedAt: new Date(SAVED.savedAt) });
+  });
+
+  it('keeps what the owner changed while saving, and sends it as edits', () => {
+    const typed: PopupDraft = {
+      ...DRAFT,
+      note: 'Read on the train, then again',
+      tier: 'library',
+      tags: ['night'],
+      articleText: false,
+    };
+    const after = afterSave(
+      { existing: false, page: { ...SAVED, collection: 'c2' }, kind: 'page', skipped: [] },
+      DRAFT,
+      typed,
+      now,
+    );
+    expect(after).toMatchObject({
+      kind: 'saved',
+      shown: {
+        note: 'Read on the train, then again',
+        tier: 'library',
+        collection: 'c2',
+        tags: ['night'],
+        articleText: false,
+      },
+      changes: [
+        { field: 'note', note: 'Read on the train, then again' },
+        { field: 'tier', tier: 'library' },
+        { field: 'tags', add: ['night'], remove: ['trains'] },
+        { field: 'article', on: false },
+      ],
+      make: null,
+    });
+  });
+
+  it('changes only the tags the owner changed while saving, keeping others the page has', () => {
+    const typed: PopupDraft = { ...DRAFT, tags: ['trains', 'night'] };
+    const page = { ...SAVED, tags: ['trains', 'elsewhere'] };
+    const after = afterSave({ existing: true, page }, DRAFT, typed, now);
+    expect(after).toMatchObject({
+      shown: { tags: ['trains', 'elsewhere', 'night'] },
+      changes: [{ field: 'tags', add: ['night'], remove: [] }],
+    });
+  });
+
+  it('makes a collection named in the picker while saving before choosing it', () => {
+    const made = { id: 'c3', title: 'New while saving' };
+    const typed: PopupDraft = { ...DRAFT, collection: 'c3', newCollection: made };
+    const after = afterSave(
+      { existing: false, page: SAVED, kind: 'page', skipped: [] },
+      DRAFT,
+      typed,
+      now,
+    );
+    expect(after).toMatchObject({
+      kind: 'saved',
+      shown: { collection: DRAFT.collection },
+      changes: [],
+      make: made,
+    });
+  });
+
+  it('sends a collection chosen while saving that Marfa has', () => {
+    const typed: PopupDraft = { ...DRAFT, collection: null };
+    const after = afterSave(
+      { existing: false, page: SAVED, kind: 'page', skipped: [] },
+      DRAFT,
+      typed,
+      now,
+    );
+    expect(after).toMatchObject({
+      shown: { collection: null },
+      changes: [{ field: 'collection', collection: null }],
+      make: null,
+    });
   });
 });

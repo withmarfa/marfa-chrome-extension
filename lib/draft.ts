@@ -1,7 +1,10 @@
+import type { Change } from './edit';
 import { MOST_COLLECTIONS, type Collection } from './pickers';
-import type { PageDraft } from './save';
-import { cleanTags, type KindSettings, type Tier } from './settings';
+import type { PageDraft, PageSaved, SavedPage } from './save';
 import type { Area } from './session';
+import { cleanTags, type KindSettings, type Tier } from './settings';
+import { tagChange } from './tags';
+import { uuidv7 } from './uuid';
 
 /** What the popup holds for a page not saved yet. `newCollection` is made in the picker and created at Save. */
 export interface PopupDraft extends PageDraft {
@@ -53,6 +56,94 @@ export function knownCollection(draft: PopupDraft, listed: Collection[]): PopupD
     return draft;
   }
   return listed.some((each) => each.id === id) ? draft : { ...draft, collection: null };
+}
+
+/** What the form shows: the draft of a page not saved yet, or the saved page. */
+export type Fields = Omit<PageDraft, 'id'>;
+
+/** A draft of what the form shows, with an ID of its own, so its Save can't answer an item made before. */
+function nextDraft({ note, tier, collection, tags, articleText }: Fields): PopupDraft {
+  return {
+    id: uuidv7(),
+    note,
+    tier,
+    collection,
+    tags: [...tags],
+    articleText,
+    newCollection: null,
+  };
+}
+
+/**
+ * The draft Ready shows: the same one while the page is not saved, or, once the saved page leaves the form (Move to
+ * Bin, a delete elsewhere), a new one from the fields it showed.
+ */
+export function readyDraft(draft: PopupDraft, saved: Fields | null): PopupDraft {
+  return saved === null ? draft : nextDraft(saved);
+}
+
+export type AfterSave =
+  /** The save's own item, made by an attempt whose answer was lost, is in the Bin, which Restore brings back. */
+  | { kind: 'in-bin'; page: SavedPage; draft: PopupDraft }
+  | {
+      kind: 'saved';
+      page: SavedPage;
+      savedAt: Date;
+      draft: PopupDraft;
+      /** The saved page, with what the owner changed while it saved in place of Marfa's older values. */
+      shown: Fields;
+      /** What the owner changed while it saved, to send as edits. */
+      changes: Change[];
+      /** A collection named in the picker while it saved, to make before choosing it. */
+      make: Collection | null;
+    };
+
+/** What the popup does with Save's answer, given what Save sent and the draft as it stands now. */
+export function afterSave(
+  saved: PageSaved,
+  sent: Fields,
+  now: PopupDraft,
+  at = new Date(),
+): AfterSave {
+  const draft = nextDraft(now);
+  const { page } = saved;
+  if (saved.existing && page.state === 'trashed') return { kind: 'in-bin', page, draft };
+  const shown: Fields = {
+    note: page.note,
+    tier: page.tier,
+    collection: page.collection,
+    tags: [...page.tags],
+    articleText: page.articleText,
+  };
+  const changes: Change[] = [];
+  let make: Collection | null = null;
+  if (now.note !== sent.note) {
+    shown.note = now.note;
+    changes.push({ field: 'note', note: now.note });
+  }
+  if (now.tier !== sent.tier) {
+    shown.tier = now.tier;
+    changes.push({ field: 'tier', tier: now.tier });
+  }
+  if (now.collection !== sent.collection) {
+    if (now.newCollection !== null && now.newCollection.id === now.collection) {
+      make = now.newCollection;
+    } else {
+      shown.collection = now.collection;
+      changes.push({ field: 'collection', collection: now.collection });
+    }
+  }
+  const tags = tagChange(sent.tags, now.tags);
+  if (tags.add.length > 0 || tags.remove.length > 0) {
+    shown.tags = [...page.tags.filter((tag) => !tags.remove.includes(tag)), ...tags.add];
+    changes.push({ field: 'tags', ...tags });
+  }
+  if (now.articleText !== sent.articleText) {
+    shown.articleText = now.articleText;
+    changes.push({ field: 'article', on: now.articleText });
+  }
+  const savedAt = saved.existing ? new Date(page.savedAt) : at;
+  return { kind: 'saved', page, savedAt, draft, shown, changes, make };
 }
 
 const TIERS: readonly Tier[] = ['library', 'feed'];

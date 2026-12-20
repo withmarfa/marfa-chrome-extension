@@ -64,7 +64,7 @@ Marfa is early software. Expect breaking changes until version 1.0. To learn mor
 
 ## Privacy
 
-The extension talks only to your Marfa. It sends nothing to anyone else: no analytics, no telemetry, and no AI service. Its sign-in stays on this computer, in Chrome's storage for the extension, and is never synced. Its settings are kept in Chrome, never in Marfa.
+The extension sends nothing about you anywhere but your Marfa, apart from Chrome sync: its settings (each kind's type, tags, fixed values and templates) are kept in Chrome's synced storage, which Chrome copies to your other computers through your Google account when Chrome sync is on. Nothing else leaves: no analytics, no telemetry, and no AI service. The only other requests it makes are for images the page itself names, such as its preview image or an image you save, and never for an address it can tell is on your own computer or network, unless the page is on one. It makes them only when you act, without cookies and without telling the site which page you were on. It reads a page only when you act on it, such as by clicking its icon, and needs no access to your sites to do so. Its sign-in stays on this computer, in Chrome's storage for the extension, and is never synced. Its settings are never kept in Marfa.
 
 ## License
 

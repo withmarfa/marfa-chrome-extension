@@ -4,11 +4,12 @@ import { extname, join, relative } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { escapeNoncharacters } from '../build/chrome-utf8';
 
 // Hosts that appear in the bundle as names, never as places a request goes.
 const NAMED_ONLY = new Map([['www.w3.org', 'XML and SVG namespaces']]);
 
-const PERMISSIONS = new Set(['storage', 'identity']);
+const PERMISSIONS = new Set(['storage', 'identity', 'activeTab', 'scripting']);
 
 const ADDRESS = /\b(?:https?|wss?|ftp):\/\/([a-z0-9.-]+)/gi;
 // Anchored on what opens a string, a template or a CSS url(), so a comment or a regex is not taken for one.
@@ -91,29 +92,37 @@ describe('the address scan', () => {
 });
 
 // Each holds the one call that may send, so any other line that sends fails the scan. The worker hands its
-// one `fetch` to the session, which sends only to the Marfa the owner chose.
-const SENDS = new Map([['entrypoints/background.ts', 'globalThis.fetch(']]);
+// one `fetch` to the session, which sends only to the Marfa the owner chose. `lib/page-fetch.ts` asks for a
+// resource the page names, without cookies or a referrer.
+const SENDS = new Map([
+  ['entrypoints/background.ts', 'globalThis.fetch('],
+  ['lib/page-fetch.ts', 'globalThis.fetch(url, NO_CREDENTIALS)'],
+]);
 const SENDING = new RegExp(
   [
     /(?<![\w.])fetch\(|\b(globalThis|self|window)\.fetch\b/,
     /\b(XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts|insertAdjacentHTML)\b/,
-    /\bnew\s+Image\b|\.(src|srcset|href|innerHTML|outerHTML)\s*=(?!=)/,
+    /\bnew\s+Image\b|\.(src|srcset|href|poster|innerHTML|outerHTML)\s*=(?!=)/,
+    /\bsetAttribute\(\s*['"`](src|srcset|href|poster)['"`]/,
+    /(?<![\w.$-])url\(/,
   ]
     .map((part) => part.source)
     .join('|'),
 );
+const LOADING_CSS = /(?<![\w-])url\(|@import\b/i;
 
 describe('the source', () => {
   it('sends from one place only', async () => {
     const root = new URL('..', import.meta.url).pathname;
     const found: string[] = [];
-    for (const folder of ['entrypoints', 'lib']) {
+    for (const folder of ['entrypoints', 'lib', 'assets']) {
       const files = await filesUnder(join(root, folder)).catch(() => []);
       for (const file of files) {
         const path = relative(root, file);
         const text = await readFile(file, 'utf8');
         const allowed = SENDS.get(path);
-        const lines = text.split('\n').filter((line) => SENDING.test(line));
+        const loads = extname(file) === '.css' ? LOADING_CSS : SENDING;
+        const lines = text.split('\n').filter((line) => loads.test(line));
         if (lines.some((line) => !allowed || !line.includes(allowed))) found.push(path);
       }
     }
@@ -131,14 +140,35 @@ describe('the source', () => {
     "frame.srcset = '1x';",
     'box.innerHTML = markup;',
     "box.insertAdjacentHTML('beforeend', markup);",
+    'video.poster = address;',
+    "img.setAttribute('src', address);",
+    'img.setAttribute("srcset", address);',
+    'link.setAttribute(`href`, address);',
+    "video.setAttribute( 'poster', address);",
+    'box.style.backgroundImage = `url(${address})`;',
+    "box.style.background = 'url(' + address + ')';",
   ])('finds a line that could send: %s', (line) => {
     expect(SENDING.test(line)).toBe(true);
+  });
+
+  it.each(['a { background: url(/x.png); }', "@import 'more.css';", 'b { mask: URL("x.svg") }'])(
+    'finds a stylesheet line that could load: %s',
+    (line) => {
+      expect(LOADING_CSS.test(line)).toBe(true);
+    },
+  );
+
+  it('leaves alone a stylesheet line that loads nothing', () => {
+    expect(LOADING_CSS.test('a { color: var(--accent-url); }')).toBe(false);
   });
 
   it.each([
     'const answer = await this.deps.fetch(input);',
     'if (link.href === address) return;',
     'return url.href;',
+    "address.setAttribute('aria-invalid', 'true');",
+    'function base64url(bytes) {',
+    'const url = new URL(address);',
   ])('leaves alone a line that cannot send: %s', (line) => {
     expect(SENDING.test(line)).toBe(false);
   });
@@ -162,6 +192,13 @@ describe('the built extension', () => {
   it('asks only for the permissions it uses', () => {
     const asked = (manifest.permissions ?? []) as string[];
     expect(asked.filter((permission) => !PERMISSIONS.has(permission))).toEqual([]);
+  });
+
+  it('holds no script Chrome refuses to inject for holding a Unicode noncharacter', () => {
+    const refused = [...texts]
+      .filter(([file, text]) => file.endsWith('.js') && escapeNoncharacters(text) !== text)
+      .map(([file]) => file);
+    expect(refused).toEqual([]);
   });
 
   it('opens no door for another extension or a web page', () => {

@@ -1,6 +1,9 @@
 import { browser } from 'wxt/browser';
+import type { KindView } from './mapping';
+import type { PageRead } from './page-read';
 import type { Problem } from './problems';
 import type { Begin, Began, Status } from './session';
+import type { Kind } from './sources';
 
 /** What a page asks the service worker, which holds the tokens and makes every request to Marfa. */
 export type Request =
@@ -9,7 +12,9 @@ export type Request =
   | { kind: 'finish'; answer: string | null }
   | { kind: 'refresh-profile' }
   | { kind: 'disconnect' }
-  | { kind: 'change-address' };
+  | { kind: 'change-address' }
+  | { kind: 'kinds' }
+  | { kind: 'page-values'; tabId: number };
 
 export interface Answers {
   status: Status;
@@ -18,6 +23,8 @@ export interface Answers {
   'refresh-profile': Status;
   disconnect: { confirmed: boolean };
   'change-address': { confirmed: boolean };
+  kinds: Record<Kind, KindView>;
+  'page-values': PageRead;
 }
 
 export type Reply<K extends Request['kind']> =

@@ -1,14 +1,18 @@
 import { defineConfig } from 'wxt';
+import { chromeUtf8 } from './build/chrome-utf8';
+import { DEFUDDLE_DIST, defuddleWithoutHosts } from './build/defuddle-without-hosts';
 
 export default defineConfig({
   imports: false,
+  alias: { '@defuddle': DEFUDDLE_DIST },
+  vite: () => ({ plugins: [defuddleWithoutHosts(), chromeUtf8()] }),
   manifestVersion: 3,
   manifest: {
     name: 'Marfa for Chrome',
     description: 'Save pages, links and images to your own Marfa, and highlight on any page.',
     // Chrome 140 is the first to accept `storage.local.setAccessLevel`, which keeps the tokens from content scripts.
     minimum_chrome_version: '140',
-    permissions: ['storage', 'identity'],
+    permissions: ['storage', 'identity', 'activeTab', 'scripting'],
     optional_host_permissions: ['<all_urls>'],
     options_ui: { page: 'settings.html', open_in_tab: true },
     commands: {

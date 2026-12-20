@@ -19,17 +19,22 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:e2e": "node e2e/connect.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@types/node": "26.6.12",
     "eslint": "10.17.0",
     "globals": "17.15.0",
+    "playwright": "1.66.1",
     "prettier": "3.10.3",
     "typescript": "6.0.3",
     "typescript-eslint": "8.76.0",
     "vitest": "5.1.2",
     "wxt": "0.21.5"
+  },
+  "dependencies": {
+    "@withmarfa/client": "0.0.157"
   }
 }

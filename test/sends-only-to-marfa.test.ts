@@ -90,8 +90,9 @@ describe('the address scan', () => {
   });
 });
 
-// Each holds the one call that may send, so any other line that sends fails the scan.
-const SENDS = new Map<string, string>();
+// Each holds the one call that may send, so any other line that sends fails the scan. The worker hands its
+// one `fetch` to the session, which sends only to the Marfa the owner chose.
+const SENDS = new Map([['entrypoints/background.ts', 'globalThis.fetch(']]);
 const SENDING = new RegExp(
   [
     /(?<![\w.])fetch\(|\b(globalThis|self|window)\.fetch\b/,

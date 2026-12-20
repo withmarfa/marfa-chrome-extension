@@ -1,0 +1,531 @@
+/* Parts of Marfa's own pages, from withmarfa/marfa core/marfa-server/src/http/pages/assets/page.css at
+   ef344d5ad (Apache License 2.0), so the Connect pages match the approval page Marfa shows between them.
+   Change them only to follow that file. */
+
+:root {
+  color-scheme: light dark;
+  --bg: #fff;
+  --t1: rgb(0 0 0 / 0.86);
+  --t2: rgb(0 0 0 / 0.57);
+  --line: rgb(0 0 0 / 0.09);
+  --edge: rgb(0 0 0 / 0.17);
+  --focus: rgb(0 0 0 / 0.45);
+  --ring: rgb(0 0 0 / 0.07);
+  --fill: rgb(0 0 0 / 0.055);
+  --well: rgb(0 0 0 / 0.04);
+  --blue: #0088ff;
+  --on-blue: #fff;
+  --link: #06c;
+  --red: #c3161c;
+  --red-fill: rgb(255 56 60 / 0.1);
+  --red-ring: rgb(195 22 28 / 0.1);
+  --scrim: rgb(0 0 0 / 0.22);
+  --shadow: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 24px 64px rgb(0 0 0 / 0.22);
+  --shadow-menu: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 10px 32px rgb(0 0 0 / 0.14), 0 2px 6px rgb(0 0 0 / 0.06);
+
+  --control: 2rem;
+  --small: 1.75rem;
+  --field: 3.125rem;
+  --field-text: 0.9375rem;
+  --field-x: 0.875rem;
+  --field-up: 0.4375rem;
+  --field-down: 1.0625rem;
+  --field-r: 0.625rem;
+  --group-r: 0.75rem;
+}
+
+/* The dark palette has its own value for each property above, checked for contrast. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1c1e;
+    --t1: rgb(255 255 255 / 0.88);
+    --t2: rgb(255 255 255 / 0.62);
+    --line: rgb(255 255 255 / 0.14);
+    --edge: rgb(255 255 255 / 0.25);
+    --focus: rgb(255 255 255 / 0.6);
+    --ring: rgb(255 255 255 / 0.12);
+    --fill: rgb(255 255 255 / 0.1);
+    --well: rgb(255 255 255 / 0.07);
+    --blue: #0a84ff;
+    --on-blue: #001a38;
+    --link: #6cb4ff;
+    --red: #ff8a84;
+    --red-fill: rgb(255 69 58 / 0.18);
+    --red-ring: rgb(255 138 132 / 0.25);
+    --scrim: rgb(0 0 0 / 0.5);
+    --shadow: 0 0 0 0.5px rgb(255 255 255 / 0.14), 0 24px 64px rgb(0 0 0 / 0.6);
+    --shadow-menu: 0 0 0 0.5px rgb(255 255 255 / 0.18), 0 10px 32px rgb(0 0 0 / 0.5);
+  }
+}
+
+/* On a phone: the same parts, with 44 px targets. */
+@media (max-width: 600px) {
+  :root {
+    --control: 2.75rem;
+    --small: 2.75rem;
+    --field: 3.5rem;
+    --field-text: 1.0625rem;
+    --field-x: 0.9375rem;
+    --field-up: 0.5625rem;
+    --field-down: 1.125rem;
+    --field-r: 0.75rem;
+    --group-r: 0.875rem;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* Page: one column, its content left-aligned. */
+body {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  min-height: 100vh;
+  margin: 0;
+  padding: 7.5rem 1.5rem 4rem;
+  background: var(--bg);
+  color: var(--t1);
+  font: 0.9375rem/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  body {
+    padding: 3.5rem 1.25rem 2.5rem;
+  }
+}
+
+.col {
+  flex: 0 1 23.75rem;
+  min-width: 0;
+}
+
+@media (max-width: 600px) {
+  .col {
+    flex: 1 1 auto;
+  }
+}
+
+:where(p, h1, h2, h3, ul, fieldset) {
+  margin: 0;
+  padding: 0;
+}
+
+:where(ul) {
+  list-style: none;
+}
+
+a {
+  color: var(--link);
+  text-decoration: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+/* Head: a title, and at most one line under it. */
+.head {
+  margin-bottom: 1.5rem;
+}
+
+.head h1 {
+  font-size: 1.5rem;
+  line-height: 1.875rem;
+  font-weight: 600;
+  letter-spacing: -0.017em;
+}
+
+.head .lede {
+  margin-top: 0.375rem;
+  color: var(--t2);
+}
+
+@media (max-width: 600px) {
+  .head h1 {
+    font-size: 1.625rem;
+    line-height: 2rem;
+  }
+}
+
+/* Buttons: filled capsules, since every button here stands on its own. Blue for the one main action. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-width: 4.75rem;
+  max-width: 100%;
+  min-height: var(--control);
+  padding: 0.5rem 0.875rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--t1);
+  font: inherit;
+  font-size: 0.8125rem;
+  line-height: 1.2;
+  text-align: center;
+  cursor: default;
+}
+
+.btn.primary {
+  background: var(--blue);
+  color: var(--on-blue);
+}
+
+.btn.danger {
+  background: var(--red-fill);
+  color: var(--red);
+}
+
+.btn.small {
+  min-height: var(--small);
+  min-width: 0;
+  padding: 0.25rem 0.8125rem;
+}
+
+.btn.more {
+  width: var(--small);
+  padding: 0;
+  border-radius: 50%;
+}
+
+.btn:disabled {
+  opacity: 0.38;
+}
+
+@media (max-width: 600px) {
+  .btn {
+    min-width: 5.5rem;
+    padding: 0.5rem 1.125rem;
+    font-size: 1rem;
+  }
+
+  .btn.small {
+    padding: 0.25rem 0.875rem;
+    font-size: 0.875rem;
+  }
+
+  .btn.more {
+    padding: 0;
+  }
+}
+
+/* Actions: at the trailing edge, the main action last. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 1.75rem;
+}
+
+/* Keep the input before its label so CSS can use :placeholder-shown. The label shares the input's cell, so a label that wraps at rest makes the field taller. */
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.fields:has(.gh) {
+  gap: 1.5rem;
+}
+
+.field {
+  display: grid;
+}
+
+.field > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.field label {
+  align-self: start;
+  margin: calc((var(--field) - 1.375rem) / 2) calc(var(--field-x) + 1px);
+  color: var(--t2);
+  font-size: var(--field-text);
+  line-height: 1.375rem;
+  pointer-events: none;
+  transition:
+    margin-top 0.125s ease-in,
+    font-size 0.125s ease-in,
+    line-height 0.125s ease-in;
+}
+
+/* A label that is up sits over the field's own text, so it stays on one line. */
+.field .in:focus ~ label,
+.field .in:not(:placeholder-shown) ~ label {
+  margin-top: var(--field-up);
+  overflow: hidden;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Its own rule: a browser without :autofill drops a whole list that names it. */
+.field .in:autofill ~ label {
+  margin-top: var(--field-up);
+  overflow: hidden;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.in {
+  display: block;
+  width: 100%;
+  height: var(--field);
+  padding: var(--field-down) var(--field-x) 0;
+  border: 1px solid var(--edge);
+  border-radius: var(--field-r);
+  background: var(--bg);
+  color: var(--t1);
+  font: inherit;
+  font-size: var(--field-text);
+  outline: none;
+}
+
+.field .in {
+  height: auto;
+  min-height: var(--field);
+}
+
+/* Safari centers these below the label's padding; one rule each, as an unknown pseudo-element voids a list. */
+.in::-webkit-credentials-auto-fill-button {
+  transform: translateY(calc(var(--field-down) / -2));
+}
+
+.in::-webkit-contacts-auto-fill-button {
+  transform: translateY(calc(var(--field-down) / -2));
+}
+
+.in::-webkit-strong-password-auto-fill-button {
+  transform: translateY(calc(var(--field-down) / -2));
+}
+
+.in::-webkit-caps-lock-indicator {
+  transform: translateY(calc(var(--field-down) / -2));
+}
+
+.in[type="password"]:not(:placeholder-shown) {
+  letter-spacing: 0.14em;
+}
+
+.in:focus {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 3px var(--ring);
+}
+
+.in.mono {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.875rem;
+  letter-spacing: 0.06em;
+}
+
+@media (max-width: 600px) {
+  .in.mono {
+    font-size: 1rem;
+    letter-spacing: 0;
+  }
+}
+
+.in[aria-invalid="true"] {
+  border-color: var(--red);
+}
+
+.in[aria-invalid="true"] ~ label {
+  color: var(--red);
+}
+
+.in[aria-invalid="true"]:focus {
+  box-shadow: 0 0 0 3px var(--red-ring);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .field label {
+    transition: none;
+  }
+}
+
+/* A group of fields shares one box; a lone field is a group of one. */
+.group .field + .field {
+  margin-top: -1px;
+}
+
+.group .in {
+  border-radius: 0;
+}
+
+.group .field:first-child .in {
+  border-radius: var(--group-r) var(--group-r) 0 0;
+}
+
+.group .field:last-child .in {
+  border-radius: 0 0 var(--group-r) var(--group-r);
+}
+
+.group .field:only-child .in {
+  border-radius: var(--field-r);
+}
+
+.group .in:focus,
+.group .in[aria-invalid="true"] {
+  position: relative;
+  z-index: 1;
+}
+
+.group .in:focus ~ *,
+.group .in[aria-invalid="true"] ~ * {
+  z-index: 2;
+}
+
+.gh {
+  margin: 0 0 0.625rem;
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  font-weight: 600;
+  color: var(--t1);
+}
+
+/* Under a group: one hint or one problem, which takes the hint's place; then a link, if there is one. */
+.under {
+  margin-top: 0.5rem;
+  color: var(--t2);
+  font-size: 0.8125rem;
+}
+
+.under > * + * {
+  margin-top: 0.5rem;
+}
+
+.under a,
+.under .link {
+  display: inline-flex;
+  align-items: center;
+}
+
+@media (max-width: 600px) {
+  .under a,
+  .under .link {
+    min-height: 2.75rem;
+    margin: -0.8125rem 0;
+  }
+}
+
+/* A button drawn as a link: it acts, where a link goes. */
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  cursor: default;
+}
+
+.link:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* A line a script fills in stays in the page, so a screen reader hears it change, and shows nothing until it has something to say. */
+.under:has(> [data-note]:empty:only-child) {
+  margin-top: 0;
+}
+
+.under > [data-note]:empty + * {
+  margin-top: 0;
+}
+
+/* Block, so an empty line's margins collapse and it adds no space. */
+.err:empty,
+[role="status"]:empty {
+  display: block;
+  margin: 0 !important;
+}
+
+.hint {
+  color: var(--t2);
+  font-size: 0.8125rem;
+}
+
+.err {
+  color: var(--red);
+  font-size: 0.8125rem;
+}
+
+/* Box of rows: one line each (or two lines for every row in the box); the words, then one control at the end. */
+.box {
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--bg);
+}
+
+.box > li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3rem;
+  padding: 0.375rem 0.875rem;
+}
+
+@media (max-width: 600px) {
+  .box > li {
+    padding-block: 0.125rem;
+  }
+
+  .box > li > .t {
+    padding-block: 0.25rem;
+  }
+}
+
+.box > li + li::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0.875rem;
+  left: 0.875rem;
+  height: 1px;
+  background: var(--line);
+}
+
+.box .t {
+  flex: 1;
+  min-width: 0;
+}
+
+.box > li.two {
+  min-height: 3.75rem;
+}
+
+.box > li.two .t {
+  display: flex;
+  flex-direction: column;
+}
+
+.box > li.two .m {
+  color: var(--t2);
+  font-size: 0.8125rem;
+}
+
+.box > li.quiet {
+  color: var(--t2);
+}
+

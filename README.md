@@ -2,13 +2,13 @@
 
 Save pages, links and images to your own Marfa from Chrome, and highlight on any page.
 
-Marfa for Chrome is early work. Saving and highlighting aren't built yet.
+Marfa for Chrome is early work. It connects to your Marfa today; saving and highlighting aren't built yet.
 
 ## Install
 
 This extension isn't in the Chrome Web Store yet. Marfa changes often, and the extension changes with it. Once Marfa reaches version 0.1, the extension will be submitted to the store. Until then, install it from source.
 
-You need Chrome 120 or later, [Node.js](https://nodejs.org) 22.18 or later, [pnpm](https://pnpm.io), and Git.
+You need Chrome 140 or later, [Node.js](https://nodejs.org) 22.18 or later, [pnpm](https://pnpm.io), and Git.
 
 1. Clone the repository, and open it:
 
@@ -34,6 +34,23 @@ To update, run `git pull`, `pnpm install` and `pnpm build`, then click the reloa
 
 Every install from source has the same extension ID, `mkcmhkdbkmdahgcomfagibpelcbfande`, because the manifest carries a public key. Chrome derives the ID from that key instead of from the folder you load.
 
+## Connect to your Marfa
+
+1. Click the Marfa icon in Chrome's toolbar. If you don't see it, click the puzzle piece and pin Marfa for Chrome.
+2. Enter your Marfa's address, such as `marfa.example.com`, and click **Continue**.
+3. Chrome asks to let the extension reach that address. Choose **Allow**.
+4. Your Marfa asks you to sign in, if you aren't already, and to allow Marfa for Chrome. Choose **Allow**.
+
+To highlight on any page, the extension needs access to all sites. Click **Allow** on the page that says you're connected, or later in Settings. Without it, the extension reaches a page only after you click its icon.
+
+To disconnect, open Settings (right-click the icon, then **Options**) and click **Disconnect**. Your Marfa stops letting the extension in. If your Marfa doesn't confirm it, Settings says so: remove Marfa for Chrome from your Marfa's apps too.
+
+If your Marfa moves to a new address, open Settings and click **Change Address…**. The extension signs out of the old address and opens the Connect page, where you enter the new one. If the old address doesn't confirm the sign-out, Settings says so: remove Marfa for Chrome from the apps of your Marfa at that address too.
+
+### What the extension asks your Marfa for
+
+Marfa for Chrome asks to save bookmarks, articles, highlights and images, to read your collections, to link items to collections and highlights to their pages, to read your username, and to stay signed in. To save another type, the extension asks your Marfa again, and your Marfa shows you what is added.
+
 ## What is Marfa?
 
 Marfa is **a data layer that you run yourself**.
@@ -47,7 +64,7 @@ Marfa is early software. Expect breaking changes until version 1.0. To learn mor
 
 ## Privacy
 
-The extension talks only to your Marfa. It sends nothing to anyone else: no analytics, no telemetry, and no AI service. Its settings are kept in Chrome, never in Marfa.
+The extension talks only to your Marfa. It sends nothing to anyone else: no analytics, no telemetry, and no AI service. Its sign-in stays on this computer, in Chrome's storage for the extension, and is never synced. Its settings are kept in Chrome, never in Marfa.
 
 ## License
 

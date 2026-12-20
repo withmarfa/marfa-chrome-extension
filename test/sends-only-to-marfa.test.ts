@@ -102,23 +102,27 @@ const SENDING = new RegExp(
   [
     /(?<![\w.])fetch\(|\b(globalThis|self|window)\.fetch\b/,
     /\b(XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts|insertAdjacentHTML)\b/,
-    /\bnew\s+Image\b|\.(src|srcset|href|innerHTML|outerHTML)\s*=(?!=)/,
+    /\bnew\s+Image\b|\.(src|srcset|href|poster|innerHTML|outerHTML)\s*=(?!=)/,
+    /\bsetAttribute\(\s*['"`](src|srcset|href|poster)['"`]/,
+    /(?<![\w.$-])url\(/,
   ]
     .map((part) => part.source)
     .join('|'),
 );
+const LOADING_CSS = /(?<![\w-])url\(|@import\b/i;
 
 describe('the source', () => {
   it('sends from one place only', async () => {
     const root = new URL('..', import.meta.url).pathname;
     const found: string[] = [];
-    for (const folder of ['entrypoints', 'lib']) {
+    for (const folder of ['entrypoints', 'lib', 'assets']) {
       const files = await filesUnder(join(root, folder)).catch(() => []);
       for (const file of files) {
         const path = relative(root, file);
         const text = await readFile(file, 'utf8');
         const allowed = SENDS.get(path);
-        const lines = text.split('\n').filter((line) => SENDING.test(line));
+        const loads = extname(file) === '.css' ? LOADING_CSS : SENDING;
+        const lines = text.split('\n').filter((line) => loads.test(line));
         if (lines.some((line) => !allowed || !line.includes(allowed))) found.push(path);
       }
     }
@@ -136,14 +140,35 @@ describe('the source', () => {
     "frame.srcset = '1x';",
     'box.innerHTML = markup;',
     "box.insertAdjacentHTML('beforeend', markup);",
+    'video.poster = address;',
+    "img.setAttribute('src', address);",
+    'img.setAttribute("srcset", address);',
+    'link.setAttribute(`href`, address);',
+    "video.setAttribute( 'poster', address);",
+    'box.style.backgroundImage = `url(${address})`;',
+    "box.style.background = 'url(' + address + ')';",
   ])('finds a line that could send: %s', (line) => {
     expect(SENDING.test(line)).toBe(true);
+  });
+
+  it.each(['a { background: url(/x.png); }', "@import 'more.css';", 'b { mask: URL("x.svg") }'])(
+    'finds a stylesheet line that could load: %s',
+    (line) => {
+      expect(LOADING_CSS.test(line)).toBe(true);
+    },
+  );
+
+  it('leaves alone a stylesheet line that loads nothing', () => {
+    expect(LOADING_CSS.test('a { color: var(--accent-url); }')).toBe(false);
   });
 
   it.each([
     'const answer = await this.deps.fetch(input);',
     'if (link.href === address) return;',
     'return url.href;',
+    "address.setAttribute('aria-invalid', 'true');",
+    'function base64url(bytes) {',
+    'const url = new URL(address);',
   ])('leaves alone a line that cannot send: %s', (line) => {
     expect(SENDING.test(line)).toBe(false);
   });

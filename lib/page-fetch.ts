@@ -5,14 +5,79 @@ const NO_CREDENTIALS: RequestInit = {
   cache: 'no-store',
 };
 
+function ipv4(host: string): number[] | null {
+  const parts = host.split('.');
+  if (parts.length !== 4 || !parts.every((part) => /^\d{1,3}$/.test(part))) return null;
+  const bytes = parts.map(Number);
+  return bytes.every((byte) => byte <= 255) ? bytes : null;
+}
+
+function privateIpv4([a = 0, b = 0]: number[]): boolean {
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168)
+  );
+}
+
+/** IPv6 as eight numbers, from the compressed form the URL parser writes. */
+function ipv6(host: string): number[] | null {
+  if (!host.startsWith('[') || !host.endsWith(']')) return null;
+  const [head = '', tail] = host.slice(1, -1).split('::');
+  const groups = (text: string) => (text === '' ? [] : text.split(':').map((g) => parseInt(g, 16)));
+  const start = groups(head);
+  const end = tail === undefined ? [] : groups(tail);
+  return [...start, ...Array<number>(8 - start.length - end.length).fill(0), ...end];
+}
+
+function privateIpv6(words: number[]): boolean {
+  const [first = 0] = words;
+  if (words.every((word, index) => word === (index === 7 ? 1 : 0))) return true;
+  if (words.every((word) => word === 0)) return true;
+  if ((first & 0xffc0) === 0xfe80 || (first & 0xfe00) === 0xfc00) return true;
+  const mapped = words.slice(0, 5).every((word) => word === 0) && words[5] === 0xffff;
+  const [high = 0, low = 0] = words.slice(6);
+  return mapped && privateIpv4([high >> 8, high & 0xff, low >> 8, low & 0xff]);
+}
+
 /**
- * The one request the extension makes outside the owner's Marfa: for a resource the page itself names, such as
- * its preview image or an image the owner saves, at the owner's action.
+ * Whether a host is this computer or the local network: a loopback, link-local or private address, `localhost`, or
+ * a `.local` name. Takes the host as `URL` writes it, which has already turned `0x7f.1` and the like into
+ * `127.0.0.1`. A public name that resolves to a local address can't be seen from here.
  */
-export function fetchPageResource(address: string): Promise<Response> {
+export function isLocalHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/\.$/, '');
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) return true;
+  const four = ipv4(host);
+  if (four !== null) return privateIpv4(four);
+  const six = ipv6(host);
+  return six !== null && privateIpv6(six);
+}
+
+/**
+ * The one request the extension makes outside the owner's Marfa: for an image the page itself names, such as its
+ * preview image or an image the owner saves, at the owner's action. It reaches this computer or the local network
+ * only from a tab that is on it itself, and answers only an image.
+ */
+export async function fetchPageResource(address: string, tabAddress: string): Promise<Response> {
   const url = URL.canParse(address) ? new URL(address) : null;
   if (url?.protocol !== 'http:' && url?.protocol !== 'https:') {
-    return Promise.reject(new TypeError(`${address} is not a web address`));
+    throw new TypeError(`${address} is not a web address`);
   }
-  return globalThis.fetch(url, NO_CREDENTIALS);
+  const tab = URL.canParse(tabAddress) ? new URL(tabAddress) : null;
+  const local = tab !== null && isLocalHost(tab.hostname);
+  if (!local && isLocalHost(url.hostname)) {
+    throw new TypeError(`${address} is on this computer or the local network`);
+  }
+  const response = await globalThis.fetch(url, NO_CREDENTIALS);
+  const landed = URL.canParse(response.url) ? new URL(response.url) : url;
+  const type = response.headers.get('content-type')?.trim().toLowerCase() ?? '';
+  if ((!local && isLocalHost(landed.hostname)) || !type.startsWith('image/')) {
+    await response.body?.cancel();
+    throw new TypeError(`${address} is not an image the page names`);
+  }
+  return response;
 }

@@ -1,20 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { fieldRows, kindsView, type FieldRow, type KindView } from '../lib/mapping';
-import { defaultKind, type Settings } from '../lib/settings';
+import { defaultKind, TooLargeError, type Settings } from '../lib/settings';
 import {
   addTags,
   collectionChoices,
   fieldProblem,
   hashOf,
+  itemSubtitle,
   kindNotices,
   kindWarning,
   routeOf,
+  saveProblem,
   shortcutRows,
   shownRows,
   sourceFromMenu,
   sourceOptions,
   sourceValue,
   tagSuggestions,
+  viewsNote,
   withSource,
 } from '../lib/settings-view';
 import { KINDS } from '../lib/sources';
@@ -242,5 +245,37 @@ describe('shortcuts', () => {
       { name: '_execute_action', label: 'Save page', keys: '⇧⌘S' },
       { name: 'highlight-selection', label: 'Highlight selection', keys: null },
     ]);
+  });
+});
+
+describe('the Items list', () => {
+  it('shows a kind’s type under its name only when it says something more', () => {
+    const views = kindsView(settings(), catalog, new Set(), FULL);
+    expect(itemSubtitle('page', views.page)).toBe('Bookmark');
+    expect(itemSubtitle('article', views.article)).toBe('Article');
+    expect(itemSubtitle('highlight', views.highlight)).toBeNull();
+    expect(itemSubtitle('image', views.image)).toBeNull();
+    expect(itemSubtitle('link', null)).toBeNull();
+  });
+});
+
+describe('a change that can’t be kept', () => {
+  it('asks for a shorter value when sync storage can’t hold it', () => {
+    expect(saveProblem(new TooLargeError(9000))).toBe(
+      'This is too long to keep. Shorten a fixed value or template.',
+    );
+    expect(saveProblem(new Error('MAX_WRITE_OPERATIONS_PER_MINUTE'))).toBe(
+      'Couldn’t keep this change. Try again in a minute.',
+    );
+  });
+});
+
+describe('when Settings can’t read the types', () => {
+  it('says what the owner can do', () => {
+    expect(viewsNote('none', null)).toBe('Connect to your Marfa to choose how each item is saved.');
+    expect(viewsNote('lapsed', null)).toBe('Sign in again to choose how each item is saved.');
+    expect(
+      viewsNote('connected', { kind: 'unreachable', origin: 'https://marfa.example' }),
+    ).toMatch(/marfa\.example/);
   });
 });

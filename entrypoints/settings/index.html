@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
-    <main>
+    <main data-list>
       <h1>Marfa for Chrome</h1>
       <section class="s-sec" aria-labelledby="account">
         <h2 class="sh" id="account">Account</h2>
@@ -44,15 +44,58 @@
             >
           </li>
           <li class="srow">
-            <span class="col grow"><span>Access to all sites</span></span>
-            <span class="ctl">
-              <span class="t2" data-all-sites-allowed hidden>Allowed</span>
-              <button type="button" class="btn sm" data-action="all-sites" hidden>Allow</button>
-            </span>
+            <span class="col grow"><span id="all-sites">Access to all sites</span></span>
+            <span class="ctl" data-all-sites></span>
           </li>
         </ul>
         <p class="cap2" role="status" data-note></p>
       </section>
+      <section class="s-sec" aria-labelledby="items">
+        <h2 class="sh" id="items">Items</h2>
+        <ul class="box" data-items></ul>
+        <p class="cap2" role="status" data-items-note></p>
+      </section>
+      <section class="s-sec" aria-labelledby="highlights">
+        <h2 class="sh" id="highlights">Highlights</h2>
+        <ul class="box">
+          <li class="srow">
+            <span class="col grow"><span id="show-on-pages">Show highlights on pages</span></span>
+            <span class="ctl" data-highlight="showOnPages"></span>
+          </li>
+          <li class="srow">
+            <span class="col grow"
+              ><span id="show-bar">Show the bar when you select text</span></span
+            >
+            <span class="ctl" data-highlight="showBarOnSelection"></span>
+          </li>
+          <li class="srow">
+            <span class="col grow"><span id="default-color">Default color</span></span>
+            <span
+              class="ctl colors"
+              role="radiogroup"
+              aria-labelledby="default-color"
+              data-colors
+            ></span>
+          </li>
+        </ul>
+      </section>
+      <section class="s-sec" aria-labelledby="shortcuts">
+        <h2 class="sh">
+          <span id="shortcuts">Shortcuts</span><span class="grow"></span>
+          <button type="button" class="btn sm plain" data-action="shortcuts">
+            Change in Chrome<span data-external></span>
+          </button>
+        </h2>
+        <ul class="box" data-shortcuts></ul>
+      </section>
+    </main>
+    <main data-kind-page hidden>
+      <header class="kind-head">
+        <button type="button" class="ib" aria-label="Back to Settings" data-action="back"></button>
+        <h1 class="t-title2" data-kind-name></h1>
+      </header>
+      <p class="cap2" role="status" data-kind-note></p>
+      <div class="kind-body" data-kind-body></div>
     </main>
     <script type="module" src="./main.ts"></script>
   </body>

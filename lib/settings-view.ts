@@ -1,6 +1,8 @@
 import type { FieldRow, KindView } from './mapping';
-import { cleanTags, type KindSettings, type Tier } from './settings';
+import { cleanTags, TooLargeError, type KindSettings, type Tier } from './settings';
 import { isValueId, KINDS, labelOf, templateValues, type FieldSource, type Kind } from './sources';
+import { wordsFor, type Problem } from './problems';
+import type { Status } from './session';
 import { templateProblem } from './template';
 
 /** Each kind's name in Settings, in the design's words. */
@@ -88,12 +90,12 @@ export function sourceOptions(row: FieldRow): SourceOption[] {
     label: labelOf(id),
   }));
   const typed: SourceOption[] = [];
-  if (row.sources.fixed) typed.push({ value: FIXED, label: 'Fixed Value' });
-  if (row.sources.template) typed.push({ value: TEMPLATE, label: 'Template' });
+  if (row.sources.fixed) typed.push({ value: FIXED, label: sourceLabel({ fixed: '' }) });
+  if (row.sources.template) typed.push({ value: TEMPLATE, label: sourceLabel({ template: '' }) });
   const [first, ...rest] = typed;
   if (first) options.push(options.length > 0 ? { ...first, separator: true } : first, ...rest);
   if (row.sources.nothing || options.length === 0) {
-    const nothing: SourceOption = { value: NOTHING, label: 'Nothing' };
+    const nothing: SourceOption = { value: NOTHING, label: sourceLabel(null) };
     options.push(options.length > 0 ? { ...nothing, separator: true } : nothing);
   }
   return options;
@@ -180,6 +182,26 @@ export function kindWarning(kind: Kind, view: KindView): string | null {
   return kindNotices(kind, view)[0] ?? null;
 }
 
+/** The type under a kind's name in Items, left out when it only repeats the name, as Highlight and Image do. */
+export function itemSubtitle(kind: Kind, view: KindView | null): string | null {
+  const label = view?.type?.label ?? null;
+  return label === KIND_NAMES[kind] ? null : label;
+}
+
+/** The words for a locked field's source, or a source a menu doesn't offer. */
+export function sourceLabel(source: FieldSource): string {
+  if (source === null) return 'Nothing';
+  if ('from' in source) return labelOf(source.from);
+  return 'fixed' in source ? 'Fixed Value' : 'Template';
+}
+
+/** Why a change couldn't be kept, in words Settings shows. */
+export function saveProblem(error: unknown): string {
+  return error instanceof TooLargeError
+    ? 'This is too long to keep. Shorten a fixed value or template.'
+    : 'Couldn’t keep this change. Try again in a minute.';
+}
+
 /** What the Items row shows after the name: the tier, or nothing for Article text. */
 export function tierBadge(kind: Kind, tier: KindSettings['tier']): Tier | 'page' | null {
   return placesItems(kind) ? tier : null;
@@ -252,4 +274,13 @@ export function shortcutRows(
       };
       return at(a) - at(b);
     });
+}
+
+/** Why Settings can't show the kinds' types and fields, from the connection and the worker's refusal. */
+export function viewsNote(state: Status['state'], problem: Problem | null): string {
+  if (state === 'none') return 'Connect to your Marfa to choose how each item is saved.';
+  if (state === 'lapsed') return 'Sign in again to choose how each item is saved.';
+  return problem === null
+    ? 'Couldn’t read your Marfa’s types. Try again in a minute.'
+    : wordsFor(problem);
 }

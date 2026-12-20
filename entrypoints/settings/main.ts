@@ -8,13 +8,14 @@ import { wordsFor } from '../../lib/problems';
 import type { Status } from '../../lib/session';
 import { disconnectedNote, initialOf } from '../../lib/account';
 
-const signed = find(document, '[data-signed]', HTMLElement);
+const signed = find(document, '[data-account]', HTMLElement);
+const signedRows = document.querySelectorAll<HTMLElement>('[data-signed]');
 const unsigned = find(document, '[data-unsigned]', HTMLElement);
 const note = find(document, '[data-note]', HTMLElement);
 const button = (action: string) => find(document, `[data-action="${action}"]`, HTMLButtonElement);
 
 function render(status: Status): void {
-  signed.hidden = status.state === 'none';
+  for (const row of signedRows) row.hidden = status.state === 'none';
   unsigned.hidden = status.state !== 'none';
   if (status.state === 'none') return;
   const host = shownAddress(status.origin);
@@ -44,6 +45,23 @@ button('disconnect').addEventListener('click', (event) => {
       const { confirmed } = await ask({ kind: 'disconnect' });
       if (before.state !== 'none') await pageDeps.removeAccess(before.origin);
       note.textContent = disconnectedNote(confirmed);
+    } finally {
+      control.disabled = false;
+      await refresh();
+    }
+  })();
+});
+
+button('change-address').addEventListener('click', (event) => {
+  const control = event.currentTarget as HTMLButtonElement;
+  control.disabled = true;
+  note.textContent = '';
+  void (async () => {
+    try {
+      const before = await ask({ kind: 'status' });
+      await ask({ kind: 'change-address' });
+      if (before.state !== 'none') await pageDeps.removeAccess(before.origin);
+      await browser.tabs.create({ url: browser.runtime.getURL('/connect.html') });
     } finally {
       control.disabled = false;
       await refresh();

@@ -8,7 +8,7 @@ Marfa for Chrome is early work. It connects to your Marfa today; saving and high
 
 This extension isn't in the Chrome Web Store yet. Marfa changes often, and the extension changes with it. Once Marfa reaches version 0.1, the extension will be submitted to the store. Until then, install it from source.
 
-You need Chrome 120 or later, [Node.js](https://nodejs.org) 22.18 or later, [pnpm](https://pnpm.io), and Git.
+You need Chrome 140 or later, [Node.js](https://nodejs.org) 22.18 or later, [pnpm](https://pnpm.io), and Git.
 
 1. Clone the repository, and open it:
 
@@ -44,6 +44,8 @@ Every install from source has the same extension ID, `mkcmhkdbkmdahgcomfagibpelc
 To highlight on any page, the extension needs access to all sites. Click **Allow** on the page that says you're connected, or later in Settings. Without it, the extension reaches a page only after you click its icon.
 
 To disconnect, open Settings (right-click the icon, then **Options**) and click **Disconnect**. Your Marfa stops letting the extension in. If your Marfa doesn't confirm it, Settings says so: remove Marfa for Chrome from your Marfa's apps too.
+
+If your Marfa moves to a new address, open Settings and click **Change Address…**. The extension signs out of the old address and opens the Connect page, where you enter the new one.
 
 ### What the extension asks your Marfa for
 

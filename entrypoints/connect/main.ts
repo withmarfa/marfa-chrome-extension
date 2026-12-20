@@ -69,6 +69,7 @@ function render(status: Status): Promise<void> | void {
   }
   if (status.lastAddress && address.value === '') address.value = shownAddress(status.lastAddress);
   show('connect');
+  address.focus();
 }
 
 async function settle(outcome: Outcome, line: HTMLElement): Promise<void> {

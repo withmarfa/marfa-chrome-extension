@@ -8,8 +8,17 @@ These hold for every change. A change that breaks one is a defect, whatever else
 
 - **Chrome only.** No Firefox, Safari or Edge build, and no code paths for them.
 - **It sends nothing anywhere except the owner's Marfa.** No telemetry, no analytics, no AI service, no font or script from a CDN, and no request to any third party. `test/sends-only-to-marfa.test.ts` builds the extension and fails when the bundle names a host it could send to (with or without its scheme, or with the host joined on at run time), when the source sends or loads a resource from anywhere but the one call allowed for it, or when the manifest asks for host access or permissions it does not need.
-- **Its settings live in the extension,** in `chrome.storage.sync`, never in Marfa. Sign-in tokens live in `chrome.storage.local` only, never `sync`.
+- **Its settings live in the extension,** in `chrome.storage.sync`, never in Marfa. Sign-in tokens live in `chrome.storage.local` only, never `sync`, and the service worker closes `local` to content scripts at every start (`setAccessLevel` with `TRUSTED_CONTEXTS`; Chrome keeps the level across restarts) and answers nothing until it has.
 - **Nothing depends on Marfa Browser or any other app.** Whatever the extension needs from Marfa, Marfa offers every app; when it lacks something, that is a change to Marfa, not a private path here.
+
+### Content scripts
+
+Content scripts run inside web pages, so the service worker treats what they send as untrusted. `lib/router.ts` enforces the first two rules, and `test/router.test.ts` checks them.
+
+- **Their own small set of messages.** A content script's message is accepted only when `sender.id === runtime.id` and `sender.tab` is set, and only if its kind is in `FROM_CONTENT_SCRIPTS`. That set never holds `begin`, `finish`, `disconnect`, `change-address` or any message that answers a token: those are for the extension's own pages.
+- **The page's address comes from Chrome,** from `sender.tab.url` or `sender.url`, never from the message.
+- **Every write starts from the owner's gesture handled in the service worker:** the toolbar button, a context menu item, a keyboard command, or the extension's own popup. A content-script message alone never saves, changes or deletes anything in Marfa.
+- **No door from outside:** no `runtime.onMessageExternal` listener and no `externally_connectable` in the manifest.
 
 ## Conventions
 
@@ -23,11 +32,11 @@ These hold for every change. A change that breaks one is a defect, whatever else
 ## Layout
 
 - `entrypoints/`: what WXT builds into the extension.
-  - `background.ts`: the service worker. It holds the one `Session` and answers the pages' messages (`lib/messages.ts`).
+  - `background.ts`: the service worker. It holds the one `Session` and answers the pages' messages (`lib/messages.ts`, through `lib/router.ts`).
   - `connect/`: the Connect page, in a tab, in the style of Marfa's own pages: connect, Sign In Again and You're connected.
   - `settings/`: Settings (`options_ui`), in the style of Marfa Browser's settings. It holds the Account section; the rest of the design's Settings comes with saving and highlighting.
   - `popup/`: opens Connect in a tab, or Settings when connected. Saving will draw its popup here.
-- `lib/`: the extension's logic, in plain modules the tests reach. `session.ts` keeps the connection and its tokens, `oauth.ts` talks to Marfa's OAuth endpoints, `connect-flow.ts` runs connecting from a page, `scopes.ts` says what the extension asks for.
+- `lib/`: the extension's logic, in plain modules the tests reach. `session.ts` keeps the connection and its tokens, `oauth.ts` talks to Marfa's OAuth endpoints, `connect-flow.ts` runs connecting from a page, `router.ts` decides which sender may ask the worker what, `scopes.ts` says what the extension asks for.
 - `assets/pages.css`: parts of Marfa's own page stylesheet, copied as they are (see its first lines). Prettier leaves it alone.
 - `public/`: copied into the build as it is. `icon/` holds the toolbar and store icons, made from the Marfa mark (flat, Sky).
 - `test/`: Vitest tests. `e2e/`: the end-to-end test against a real Marfa (`e2e/README.md`).
@@ -35,12 +44,14 @@ These hold for every change. A change that breaks one is a defect, whatever else
 
 ## Connecting and signing in
 
-- **The owner types their Marfa's address on the Connect page.** The page asks Chrome for that address as an optional host permission first, inside the click, because Chrome asks only during a user gesture, which lasts about five seconds. The extension holds no host access at install.
+- **The owner types their Marfa's address on the Connect page.** The page asks Chrome for that address as an optional host permission first, inside the click, because Chrome asks only during a user gesture, which lasts about five seconds. The extension holds no host access at install. When an `http` address answers discovery with a redirect, the worker tries the same address over `https`, asking for that address first when Chrome hasn't granted it, as it does for an issuer elsewhere. A Marfa that serves plain `http` (on this computer or the local network) works as it is.
 - **Marfa's own approval runs in `chrome.identity.launchWebAuthFlow`, from the page**, which stays open while the owner signs in. The service worker discovers the endpoints from the address (`/.well-known/oauth-authorization-server`), registers a native public client with `software_id` `so.marfa.chrome` and the return address `https://<extension ID>.chromiumapp.org/`, and makes the PKCE verifier and `state`. It keeps them in `chrome.storage.session` until the page hands back where Marfa sent the browser, then checks `state` and `iss` and exchanges the code.
 - **Every token use goes through the service worker.** Tokens live in `chrome.storage.local` only. `Session.accessToken` refreshes a token within a minute of its expiry under the Web Lock `marfa-tokens`, held across reading, refreshing and saving, so callers in every context share one refresh: Marfa ends the whole chain when a refresh token is used twice.
-- **A refusal from the token endpoint lapses the sign-in;** the address stays, and the Connect page offers Sign In Again. A timeout, a network failure or a server error keeps the tokens, since sending the same refresh token again can lose nothing that wasn't lost already.
+- **Only Marfa's own refusal lapses the sign-in:** a JSON `400 invalid_grant` or `401 invalid_client` with Marfa's contract header (`marfaRefused` in `lib/oauth.ts`). The address stays, and the Connect page offers Sign In Again; `invalid_client` also forgets the client, so the next sign-in registers a new one. Any other answer (a proxy's 407, a 429 or 403 from a service in front of Marfa, a captive portal's page, a server error) and no answer at all keep the tokens and read as unreachable, since sending the same refresh token again can lose nothing that wasn't lost already.
+- **Sign In Again keeps the client,** also when the owner closes the window. Marfa shows an unknown client an error page instead of sending the browser back, so before it opens the window the worker asks Marfa whether it still knows the client (`clientKnown`: a revocation request naming no token, which Marfa judges by the client first) and registers a new one only on `invalid_client`.
 - **One more type** (Allow in Marfa) signs in again with the same client, asking for what is granted plus `<type>:write` (`Session.begin({ purpose: 'more' })`). Marfa offers the added scope on its approval page.
-- **Disconnect** revokes at Marfa's `revocation_endpoint`, forgets the tokens, gives back the host access unless all sites are allowed, and keeps the address for the next Connect.
+- **Disconnect** revokes at Marfa's `revocation_endpoint`, forgets the tokens, gives back the host access unless all sites are allowed, and keeps the address for the next Connect. It says Marfa confirmed only when Marfa accepted the revocation of a refresh token: revoking an access token ends that token but keeps the approval.
+- **Change Address** (Settings, Account) is for a Marfa that moved. It tries to revoke at the old address, forgets the tokens and the address, gives back the old address's host access, and opens the Connect page with the field empty. The old tokens go nowhere but the old address's `revocation_endpoint`.
 
 ## Commands
 
@@ -91,7 +102,8 @@ Report only a problem you can show: name the input, state or step, and what goes
 
 - **Sends elsewhere.** Flag any request, script, font, image or other resource that reaches a host other than the owner's Marfa, and any change that weakens `test/sends-only-to-marfa.test.ts` or adds to its list of hosts named only.
 - **Permissions.** Flag a manifest permission or host permission the change does not use, and any host access asked for at install instead of when it is needed.
-- **Tokens.** Flag a token written anywhere but `chrome.storage.local`, sent anywhere but the owner's Marfa, or shown, logged or put in a URL.
+- **Tokens.** Flag a token written anywhere but `chrome.storage.local`, sent anywhere but the owner's Marfa, or shown, logged or put in a URL, and anything that opens `chrome.storage.local` to content scripts again.
+- **Content scripts.** Flag a change that breaks a rule in [Content scripts](#content-scripts).
 - **One refresh.** Flag a token read or refreshed outside `Session`, or a refresh outside the `marfa-tokens` lock, or a new token saved after the lock is released.
 - **The gesture.** Flag an `await` before `chrome.permissions.request` in a click handler.
 - **Settings in Marfa.** Flag an extension setting stored in Marfa.

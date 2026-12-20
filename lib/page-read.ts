@@ -7,7 +7,7 @@ export const ARTICLE_SCRIPT = '/page-article.js';
 export type PageScript = typeof METADATA_SCRIPT | typeof ARTICLE_SCRIPT;
 
 /** How long Defuddle may take before the save goes on with the page's metadata alone. */
-export const ARTICLE_MS = 5_000;
+const ARTICLE_MS = 5_000;
 
 /** Chrome lets no extension script into its Web Store, whatever the extension's access. */
 const STORE = /^https:\/\/(chromewebstore\.google\.com\/|chrome\.google\.com\/webstore(\/|$))/;

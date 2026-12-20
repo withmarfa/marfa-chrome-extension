@@ -77,7 +77,7 @@ const ARTICLE_TEXT = 'articleText';
 const HIGHLIGHTS = 'highlights';
 
 /** Chrome's `storage.sync.QUOTA_BYTES_PER_ITEM`, which counts the key and the value as JSON. */
-export const MOST_BYTES_PER_KEY = 8192;
+const MOST_BYTES_PER_KEY = 8192;
 
 function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -140,7 +140,7 @@ export function readKind(kind: Kind, stored: unknown): KindSettings {
   };
 }
 
-export function readHighlights(stored: unknown): HighlightOptions {
+function readHighlights(stored: unknown): HighlightOptions {
   const value = record(stored);
   const bool = (key: keyof HighlightOptions, fallback: boolean) =>
     typeof value[key] === 'boolean' ? value[key] : fallback;

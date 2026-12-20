@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { codeFrom, discover, type Attempt, type Discovery } from '../lib/oauth';
+import {
+  clientKnown,
+  codeFrom,
+  discover,
+  revoke,
+  type Attempt,
+  type Discovery,
+} from '../lib/oauth';
 import { ProblemError, type Problem } from '../lib/problems';
 import { DISCOVERY, fakeFetch, json, MARFA } from './fakes';
 
@@ -68,6 +75,41 @@ describe('discover', () => {
   ])('names %s not a Marfa', async (_name, answer) => {
     const { fetch } = fakeFetch(answer);
     expect(await problemOf(discover(fetch, MARFA))).toEqual({ kind: 'not-marfa', origin: MARFA });
+  });
+});
+
+const ENDPOINTS: Discovery = {
+  issuer: MARFA,
+  authorizationEndpoint: `${MARFA}/oauth/authorize`,
+  tokenEndpoint: `${MARFA}/oauth/token`,
+  registrationEndpoint: `${MARFA}/oauth/register`,
+  revocationEndpoint: `${MARFA}/oauth/revoke`,
+};
+
+describe('revoke', () => {
+  it('counts only Marfa’s own answer as confirmed', async () => {
+    const marfa = fakeFetch(() => json({}));
+    expect(await revoke(marfa.fetch, ENDPOINTS, 'client-1', 'refresh_1')).toBe(true);
+    const portal = fakeFetch(() => new Response('<h1>Welcome</h1>', { status: 200 }));
+    expect(await revoke(portal.fetch, ENDPOINTS, 'client-1', 'refresh_1')).toBe(false);
+  });
+});
+
+describe('clientKnown', () => {
+  it('answers no only to Marfa’s own invalid_client', async () => {
+    const unknown = fakeFetch(() => json({ error: 'invalid_client' }, 401));
+    expect(await clientKnown(unknown.fetch, ENDPOINTS, 'client-1')).toBe(false);
+    expect(new URLSearchParams(await unknown.sent[0]?.text()).get('client_id')).toBe('client-1');
+    const known = fakeFetch(() => json({}));
+    expect(await clientKnown(known.fetch, ENDPOINTS, 'client-1')).toBe(true);
+    const proxy = fakeFetch(
+      () =>
+        new Response(JSON.stringify({ error: 'invalid_client' }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    );
+    expect(await clientKnown(proxy.fetch, ENDPOINTS, 'client-1')).toBe(true);
   });
 });
 

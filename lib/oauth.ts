@@ -25,9 +25,39 @@ export class TokenRefusedError extends Error {
   constructor(
     readonly status: number,
     readonly code: string | null,
+    /** Whether Marfa itself answered, not a proxy, a portal or another service in front of it. */
+    readonly fromMarfa: boolean,
   ) {
     super(`The token endpoint answered ${String(status)}${code ? ` ${code}` : ''}.`);
     this.name = 'TokenRefusedError';
+  }
+}
+
+/**
+ * What Marfa itself refused, if anything: the grant (`400 invalid_grant`) or the client, which it no longer
+ * knows (`401 invalid_client`). Any other answer may come from something in front of Marfa.
+ */
+export function marfaRefused(error: unknown): 'grant' | 'client' | null {
+  if (!(error instanceof TokenRefusedError)) return null;
+  return refusal(error.status, error.code, error.fromMarfa);
+}
+
+function refusal(
+  status: number,
+  code: string | null,
+  fromMarfa: boolean,
+): 'grant' | 'client' | null {
+  if (!fromMarfa) return null;
+  if (status === 400 && code === 'invalid_grant') return 'grant';
+  if (status === 401 && code === 'invalid_client') return 'client';
+  return null;
+}
+
+/** An http address that redirects; the Marfa behind it may answer at the https one. */
+export class RedirectedError extends Error {
+  constructor(readonly secureOrigin: string) {
+    super(`Redirected; try ${secureOrigin}.`);
+    this.name = 'RedirectedError';
   }
 }
 
@@ -41,6 +71,18 @@ export class UnansweredError extends Error {
 
 const DISCOVERY_PATH = '/.well-known/oauth-authorization-server';
 const TIMEOUT_MS = 15_000;
+
+function fromMarfa(response: Response): boolean {
+  return (
+    response.headers.has(CONTRACT_HEADER) &&
+    (response.headers.get('Content-Type') ?? '').startsWith('application/json')
+  );
+}
+
+// A browser hides a redirect that `redirect: 'manual'` stopped behind status 0; Node shows the status.
+function redirected(response: Response): boolean {
+  return response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400);
+}
 
 async function send(fetcher: Fetch, url: string, init: RequestInit = {}): Promise<Response> {
   try {
@@ -72,6 +114,7 @@ function onOrigin(value: string | null, origin: string): string | null {
 /**
  * Reads the authorization server metadata at `origin`. Refuses anything that isn't a Marfa: an answer without
  * the contract header, a document that doesn't name the code flow with S256, or an endpoint off the issuer.
+ * An http origin that redirects throws `RedirectedError`.
  */
 export async function discover(fetcher: Fetch, origin: string): Promise<Discovery> {
   let response: Response;
@@ -83,6 +126,9 @@ export async function discover(fetcher: Fetch, origin: string): Promise<Discover
     throw new ProblemError({ kind: 'unreachable', origin });
   }
   const notMarfa = new ProblemError({ kind: 'not-marfa', origin });
+  if (origin.startsWith('http:') && redirected(response)) {
+    throw new RedirectedError(origin.replace(/^http:/, 'https:'));
+  }
   if (response.status !== 200 || !response.headers.has(CONTRACT_HEADER)) throw notMarfa;
   const body: unknown = await response.json().catch(() => null);
   if (typeof body !== 'object' || body === null) throw notMarfa;
@@ -206,7 +252,11 @@ async function tokenRequest(
   const body = (await response.json().catch(() => null)) as Record<string, unknown> | null;
   const accessToken = body ? stringField(body, 'access_token') : null;
   if (response.status !== 200 || !body || !accessToken) {
-    throw new TokenRefusedError(response.status, body ? stringField(body, 'error') : null);
+    throw new TokenRefusedError(
+      response.status,
+      body ? stringField(body, 'error') : null,
+      fromMarfa(response),
+    );
   }
   const expiresIn = typeof body.expires_in === 'number' ? body.expires_in : 0;
   return {
@@ -256,22 +306,50 @@ export async function refreshTokens(
   return { ...next, scope: next.scope || previous.scope };
 }
 
-/** Ends the app's tokens and the owner's approval at Marfa. Answers whether Marfa confirmed it. */
+async function revocation(
+  fetcher: Fetch,
+  discovery: Discovery,
+  clientId: string,
+  token: string,
+): Promise<Response | null> {
+  if (!discovery.revocationEndpoint) return null;
+  try {
+    return await send(fetcher, discovery.revocationEndpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ token, client_id: clientId }).toString(),
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Revokes a token at Marfa: a refresh token ends the owner's approval, an access token only itself. Answers
+ * whether Marfa confirmed it.
+ */
 export async function revoke(
   fetcher: Fetch,
   discovery: Discovery,
   clientId: string,
   token: string,
 ): Promise<boolean> {
-  if (!discovery.revocationEndpoint) return false;
-  try {
-    const response = await send(fetcher, discovery.revocationEndpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ token, client_id: clientId }).toString(),
-    });
-    return response.ok;
-  } catch {
-    return false;
-  }
+  const response = await revocation(fetcher, discovery, clientId, token);
+  return response?.ok === true && response.headers.has(CONTRACT_HEADER);
+}
+
+// Marfa judges the client before the token, and answers 200 for a token it doesn't hold (RFC 7009).
+const NO_TOKEN = 'none';
+
+/** Whether Marfa still knows the client. Only Marfa's own `invalid_client` answers no. */
+export async function clientKnown(
+  fetcher: Fetch,
+  discovery: Discovery,
+  clientId: string,
+): Promise<boolean> {
+  const response = await revocation(fetcher, discovery, clientId, NO_TOKEN);
+  if (!response) return true;
+  const body = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+  const code = body ? stringField(body, 'error') : null;
+  return refusal(response.status, code, fromMarfa(response)) !== 'client';
 }

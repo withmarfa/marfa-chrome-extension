@@ -1,13 +1,15 @@
 import { createClient, type MarfaClient } from '@withmarfa/client';
 import {
   authorizeAttempt,
+  clientKnown,
   codeFrom,
   discover,
   exchangeCode,
+  marfaRefused,
+  RedirectedError,
   refreshTokens,
   register,
   revoke,
-  TokenRefusedError,
   UnansweredError,
   type Attempt,
   type Discovery,
@@ -115,8 +117,16 @@ export class Session {
     let clientId: string | null = null;
     let scope: string;
     if (request.purpose === 'connect') {
-      discovery = await discover(this.deps.fetch, request.origin);
-      if (discovery.issuer !== request.origin && !(await this.deps.hasAccess(discovery.issuer))) {
+      let origin = request.origin;
+      try {
+        discovery = await discover(this.deps.fetch, origin);
+      } catch (error) {
+        if (!(error instanceof RedirectedError)) throw error;
+        origin = error.secureOrigin;
+        if (!(await this.deps.hasAccess(origin))) return { needsAccess: origin };
+        discovery = await discover(this.deps.fetch, origin);
+      }
+      if (discovery.issuer !== origin && !(await this.deps.hasAccess(discovery.issuer))) {
         return { needsAccess: discovery.issuer };
       }
       scope = FIRST_SCOPES.join(' ');
@@ -127,12 +137,23 @@ export class Session {
       }
       discovery = connection.discovery;
       clientId = connection.clientId === '' ? null : connection.clientId;
+      // Marfa shows an unknown client an error page, not a redirect, so the approval window would never end.
+      if (
+        clientId !== null &&
+        request.purpose === 'again' &&
+        !(await clientKnown(this.deps.fetch, discovery, clientId))
+      ) {
+        clientId = null;
+      }
       scope =
         request.purpose === 'again'
           ? scopeList(`${FIRST_SCOPES.join(' ')} ${connection.scope}`).join(' ')
           : scopeWithTypes(connection.scope, request.types);
     }
-    clientId ??= await register(this.deps.fetch, discovery, this.deps.redirectUri, scope);
+    if (clientId === null) {
+      clientId = await register(this.deps.fetch, discovery, this.deps.redirectUri, scope);
+      if (request.purpose !== 'connect') await this.setClient(connection?.clientId ?? '', clientId);
+    }
     const attempt = await authorizeAttempt(discovery, clientId, this.deps.redirectUri, scope);
     const pending: Pending = {
       purpose: request.purpose,
@@ -154,12 +175,7 @@ export class Session {
     const stored = await this.deps.pending.get(PENDING);
     await this.deps.pending.remove(PENDING);
     const pending = stored[PENDING] as Pending | undefined;
-    if (!pending) throw new ProblemError({ kind: 'canceled' });
-    if (answer === null) {
-      // An unknown client gets an error page instead of a redirect, so a closed window may mean a dead client.
-      if (pending.purpose === 'again') await this.forgetClient(pending.clientId);
-      throw new ProblemError({ kind: 'canceled' });
-    }
+    if (!pending || answer === null) throw new ProblemError({ kind: 'canceled' });
     const code = codeFrom(answer, pending.attempt, pending.discovery);
     let tokens: Tokens;
     try {
@@ -176,6 +192,7 @@ export class Session {
       if (error instanceof UnansweredError) {
         throw new ProblemError({ kind: 'unreachable', origin: pending.discovery.issuer });
       }
+      if (marfaRefused(error) === 'client') await this.setClient(pending.clientId, '');
       throw new ProblemError({ kind: 'refused', origin: pending.discovery.issuer });
     }
     await this.deps.locks.request(LOCK, async () => {
@@ -224,10 +241,9 @@ export class Session {
         );
       } catch (error) {
         // Sending the same refresh token again is safe here: if Marfa spent it, the tokens that replaced it
-        // never arrived, so ending their chain loses nothing, and the refusal then lapses the sign-in.
-        if (error instanceof TokenRefusedError && error.status >= 400 && error.status < 500) {
-          return this.lapse();
-        }
+        // never arrived, so ending their chain loses nothing, and Marfa's refusal then lapses the sign-in.
+        const refused = marfaRefused(error);
+        if (refused) return this.lapse({ forgetClient: refused === 'client' });
         throw new ProblemError({ kind: 'unreachable', origin: connection.discovery.issuer });
       }
       await this.deps.local.set({
@@ -272,17 +288,26 @@ export class Session {
     }
   }
 
-  /** Ends the approval at Marfa when it can be reached, then forgets the tokens. Answers whether Marfa confirmed. */
-  async disconnect(): Promise<boolean> {
+  /**
+   * Ends the approval at Marfa when it can be reached, then forgets the tokens, and the address too with
+   * `forgetAddress`. Answers whether Marfa confirmed the approval ended, which only revoking a refresh token does.
+   */
+  async disconnect(options: { forgetAddress?: boolean } = {}): Promise<boolean> {
     return this.deps.locks.request(LOCK, async () => {
       const connection = await this.connection();
       const tokens = await this.tokens();
       let confirmed = false;
-      const token = tokens?.refreshToken ?? tokens?.accessToken;
-      if (connection && connection.clientId !== '' && token) {
-        confirmed = await revoke(this.deps.fetch, connection.discovery, connection.clientId, token);
+      if (connection && connection.clientId !== '' && tokens) {
+        const { discovery, clientId } = connection;
+        if (tokens.refreshToken !== null) {
+          confirmed = await revoke(this.deps.fetch, discovery, clientId, tokens.refreshToken);
+        } else {
+          await revoke(this.deps.fetch, discovery, clientId, tokens.accessToken);
+        }
       }
-      await this.deps.local.remove([CONNECTION, TOKENS]);
+      await this.deps.local.remove(
+        options.forgetAddress ? [CONNECTION, TOKENS, LAST_ADDRESS] : [CONNECTION, TOKENS],
+      );
       return confirmed;
     });
   }
@@ -293,19 +318,23 @@ export class Session {
     return tokens.expiresAt - EARLY_MS > this.deps.now() ? tokens.accessToken : null;
   }
 
-  private async lapse(): Promise<never> {
+  /** Called holding the lock. */
+  private async lapse({ forgetClient = false } = {}): Promise<never> {
     const connection = await this.connection();
     await this.deps.local.remove(TOKENS);
-    if (connection)
-      await this.deps.local.set({ [CONNECTION]: { ...connection, status: 'lapsed' } });
+    if (connection) {
+      const clientId = forgetClient ? '' : connection.clientId;
+      await this.deps.local.set({ [CONNECTION]: { ...connection, status: 'lapsed', clientId } });
+    }
     throw new SignedOutError(true);
   }
 
-  private async forgetClient(clientId: string): Promise<void> {
+  /** Replaces the connection's client `from` with `to`, unless another approval replaced it meanwhile. */
+  private async setClient(from: string, to: string): Promise<void> {
     await this.deps.locks.request(LOCK, async () => {
       const connection = await this.connection();
-      if (connection?.clientId === clientId) {
-        await this.deps.local.set({ [CONNECTION]: { ...connection, clientId: '' } });
+      if (connection?.clientId === from) {
+        await this.deps.local.set({ [CONNECTION]: { ...connection, clientId: to } });
       }
     });
   }

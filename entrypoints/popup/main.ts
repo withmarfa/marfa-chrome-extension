@@ -2,11 +2,14 @@ import { browser, type Browser } from 'wxt/browser';
 import { closeAfterSave } from '../../lib/auto-close';
 import { find } from '../../lib/dom';
 import {
+  afterSave,
   Drafts,
   knownCollection,
   newDraft,
+  readyDraft,
   samePage,
   toSend,
+  type Fields,
   type PopupDraft,
 } from '../../lib/draft';
 import type { Change, Edited } from '../../lib/edit';
@@ -26,20 +29,11 @@ import {
 } from '../../lib/refusal';
 import type { SavedPage } from '../../lib/save';
 import { savedWhen } from '../../lib/saved-when';
-import { loadSettings, saveArticleText, type Tier } from '../../lib/settings';
+import { loadSettings, saveArticleText } from '../../lib/settings';
 import { suggestTags, tagChange, withTags } from '../../lib/tags';
 import { uuidv7 } from '../../lib/uuid';
 
 type Tab = Browser.tabs.Tab;
-
-/** What the form shows: the draft of a page not saved yet, or the saved page. */
-interface Fields {
-  note: string;
-  tier: Tier;
-  collection: string | null;
-  tags: string[];
-  articleText: boolean;
-}
 
 type Mode =
   | { kind: 'loading' }
@@ -255,9 +249,7 @@ function keepDraft(): void {
 }
 
 function toReady(inBin: SavedPage | null): void {
-  if (mode.kind === 'saved' || mode.kind === 'binned') {
-    draft = { ...fields, id: uuidv7(), newCollection: null };
-  }
+  draft = readyDraft(draft, mode.kind === 'saved' || mode.kind === 'binned' ? fields : null);
   mode = { kind: 'ready', inBin };
   fields = draft;
   problem = null;
@@ -267,16 +259,20 @@ function toReady(inBin: SavedPage | null): void {
   keepDraft();
 }
 
-function toSaved(page: SavedPage, savedAt = new Date(page.savedAt)): void {
-  const edits = new LiveEdits(page, sendEdit, edited);
-  mode = { kind: 'saved', page, edits };
-  fields = {
+function toSaved(
+  page: SavedPage,
+  savedAt = new Date(page.savedAt),
+  shown: Fields = {
     note: page.note,
     tier: page.tier,
     collection: page.collection,
     tags: [...page.tags],
     articleText: page.articleText,
-  };
+  },
+): void {
+  const edits = new LiveEdits(page, sendEdit, edited);
+  mode = { kind: 'saved', page, edits };
+  fields = shown;
   lastSaved = savedAt;
   problem = null;
   articleUndo = null;
@@ -341,23 +337,28 @@ async function save(): Promise<void> {
     const { make, draft: sent } = toSend(draft);
     if (make !== null) await ask({ kind: 'new-collection', title: make.title ?? '', id: make.id });
     const saved = await ask({ kind: 'save-page', tabId: tab.id, page: values, draft: sent });
-    if (saved.existing && saved.page.state === 'trashed') {
-      draft = { ...draft, id: uuidv7(), newCollection: null };
-      busy = false;
-      toReady(saved.page);
+    const after = afterSave(saved, sent, draft);
+    busy = false;
+    draft = after.draft;
+    if (after.kind === 'in-bin') {
+      toReady(after.page);
       return;
     }
+    if (after.changes.length > 0 || after.make !== null) {
+      toSaved(after.page, after.savedAt, after.shown);
+      for (const each of after.changes) change(each);
+      if (after.make !== null) void makeCollection(after.make.title ?? '', after.make.id);
+    } else {
+      mode = { kind: 'saved-now' };
+      renderFoot();
+      closeAfterSave(document, {
+        close,
+        stay: () => {
+          toSaved(after.page, after.savedAt);
+        },
+      });
+    }
     await drafts.drop(tab.id);
-    draft = { ...draft, id: uuidv7(), newCollection: null };
-    busy = false;
-    mode = { kind: 'saved-now' };
-    renderFoot();
-    closeAfterSave(document, {
-      close,
-      stay: () => {
-        toSaved(saved.page, saved.existing ? new Date(saved.page.savedAt) : new Date());
-      },
-    });
   } catch (error) {
     busy = false;
     await showRefusal(error, () => void save());
@@ -370,18 +371,17 @@ async function moveToBin(): Promise<void> {
   busy = true;
   try {
     const { ids } = await ask({ kind: 'bin', tabId: tab.id, address: tab.url, id: page.id });
-    draft = { ...draft, id: uuidv7() };
     mode = { kind: 'binned', page, ids };
     const others = ids.length - 1;
     $('[data-binned-words]', HTMLElement).textContent =
       others === 0
         ? 'Moved to the bin.'
         : `Moved to the bin, with ${String(others)} ${others === 1 ? 'highlight' : 'highlights'}.`;
+    busy = false;
     renderFoot();
   } catch (error) {
-    await showRefusal(error, () => void moveToBin());
-  } finally {
     busy = false;
+    await showRefusal(error, () => void moveToBin());
   }
 }
 
@@ -503,8 +503,7 @@ function openPicker(): void {
   findInput.focus();
 }
 
-async function makeCollection(title: string): Promise<void> {
-  const id = uuidv7();
+async function makeCollection(title: string, id = uuidv7()): Promise<void> {
   closePicker();
   if (mode.kind === 'ready') {
     draft.newCollection = { id, title };
@@ -515,7 +514,7 @@ async function makeCollection(title: string): Promise<void> {
     collections.push(await ask({ kind: 'new-collection', title, id }));
     setCollection(id);
   } catch (error) {
-    await showRefusal(error, () => void makeCollection(title));
+    await showRefusal(error, () => void makeCollection(title, id));
   }
 }
 
@@ -556,7 +555,11 @@ const notePause = (() => {
   };
 })();
 note.addEventListener('blur', notePause.flush);
-window.addEventListener('pagehide', notePause.flush);
+window.addEventListener('pagehide', () => {
+  notePause.flush();
+  commitTypedTags();
+  if (mode.kind === 'saved') mode.edits.retry().catch(() => undefined);
+});
 
 tierSelect.addEventListener('change', () => {
   fields.tier = tierSelect.value === 'feed' ? 'feed' : 'library';
@@ -578,6 +581,7 @@ button('undo-article').addEventListener('click', () => {
   articleUndo = null;
   fields.articleText = !on;
   renderForm();
+  void saveArticleText(sync, !on).catch(() => undefined);
   change({ field: 'article', on: !on, restore: removed });
 });
 
@@ -599,6 +603,7 @@ tagInput.addEventListener('input', () => {
 });
 tagInput.addEventListener('blur', () => {
   suggestions.hidden = true;
+  commitTypedTags();
 });
 tagInput.addEventListener('keydown', (event) => {
   const shown = [...suggestions.children];

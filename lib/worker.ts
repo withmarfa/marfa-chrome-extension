@@ -6,7 +6,13 @@ import { marfaOver, type Marfa } from './marfa';
 import { kindsView } from './mapping';
 import type { Answers, Lookup, Request } from './messages';
 import type { PageRead } from './page-read';
-import { findCollections, listCollections, listTags, newCollection } from './pickers';
+import {
+  findCollections,
+  knownCollections,
+  listCollections,
+  listTags,
+  newCollection,
+} from './pickers';
 import {
   binPage,
   findPage,
@@ -19,7 +25,6 @@ import {
 } from './save';
 import { SignedOutError, type Session } from './session';
 import { loadSettings, type SyncArea } from './settings';
-import { typeCatalog } from './types';
 import { loadTypesUsed, rememberType } from './types-used';
 
 export type WorkerSession = Pick<
@@ -51,7 +56,8 @@ async function contextOf(marfa: Marfa, sync: SyncArea, features: Features): Prom
     catalogOf(marfa),
     loadTypesUsed(sync),
   ]);
-  return { settings, catalog, typesUsed, features };
+  const collections = await knownCollections(marfa, settings, catalog);
+  return { settings, catalog, collections, typesUsed, features };
 }
 
 /** Whether the page at `address` is saved, for the toolbar icon. */
@@ -99,22 +105,9 @@ export function answerer(session: WorkerSession, deps: WorkerDeps) {
       case 'change-address':
         return { confirmed: await session.disconnect({ forgetAddress: true }) };
       case 'kinds': {
-        const settings = await loadSettings(deps.sync);
-        const { data } = await session.withMarfa((marfa) => marfa.GET('/types'));
-        if (data === undefined) throw new Error('Marfa did not list its types.');
-        const catalog = typeCatalog(data.data);
-        const named = [...new Set(Object.values(settings.kinds).map((kind) => kind.collection))];
-        const ids = named.filter((id) => id !== null);
-        const collections = new Set<string>();
-        if (ids.length > 0) {
-          const found = await session.withMarfa((marfa) =>
-            marfa.POST('/items/bulk-get', { body: { ids } }),
-          );
-          if (found.data === undefined) throw new Error('Marfa did not read the collections.');
-          for (const item of found.data.data) {
-            if (catalog.get(item.type)?.container === true) collections.add(item.id);
-          }
-        }
+        const marfa = await marfaOf(session);
+        const [settings, catalog] = await Promise.all([loadSettings(deps.sync), catalogOf(marfa)]);
+        const collections = await knownCollections(marfa, settings, catalog);
         const status = await session.status();
         const scope = status.state === 'none' ? '' : status.scope;
         return kindsView(settings, catalog, collections, scope);

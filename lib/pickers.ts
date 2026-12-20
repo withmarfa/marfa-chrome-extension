@@ -1,4 +1,6 @@
 import type { Marfa } from './marfa';
+import type { Settings } from './settings';
+import type { Catalog } from './types';
 import { uuidv7 } from './uuid';
 
 /** What the collection picker lists. The popup keeps these for as long as it is open, and no longer. */
@@ -60,4 +62,19 @@ export async function newCollection(
 export async function listTags(marfa: Marfa): Promise<TagCount[]> {
   const { data } = await marfa.send((client) => client.GET('/tags'));
   return data;
+}
+
+/** The collections named in settings that this Marfa holds, as a kind may save to only those. */
+export async function knownCollections(
+  marfa: Marfa,
+  settings: Settings,
+  catalog: Catalog,
+): Promise<Set<string>> {
+  const named = Object.values(settings.kinds).map((kind) => kind.collection);
+  const ids = [...new Set(named)].filter((id) => id !== null);
+  if (ids.length === 0) return new Set();
+  const { data } = await marfa.send((client) => client.POST('/items/bulk-get', { body: { ids } }));
+  return new Set(
+    data.filter((item) => catalog.get(item.type)?.container === true).map((item) => item.id),
+  );
 }

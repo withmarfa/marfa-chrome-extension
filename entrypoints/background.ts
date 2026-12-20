@@ -57,7 +57,8 @@ export default defineBackground(() => {
         features,
         showIcon: (tabId, address, state) => icons.show(tabId, address, state),
         image: (tabId) => ({
-          fetch: fetchPageResource,
+          fetch: async (address) =>
+            fetchPageResource(address, (await browser.tabs.get(tabId)).url ?? ''),
           inPage: async (address) => {
             const [frame] = await browser.scripting.executeScript({
               target: { tabId },

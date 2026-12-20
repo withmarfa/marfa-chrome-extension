@@ -1,6 +1,6 @@
-import { fieldRows, mapItem, resolveKind } from './mapping';
+import { fieldRows, mapItem, resolveKind, withType } from './mapping';
 import { ProblemError } from './problems';
-import { withType, type KindSettings } from './settings';
+import type { KindSettings } from './settings';
 import { defaultValue, type ValueId, type Values } from './sources';
 import type { Catalog } from './types';
 
@@ -50,7 +50,9 @@ function textFields(kinds: RetypeInput['kinds'], catalog: Catalog, item: StoredI
     );
   }
   const settings =
-    item.type === kinds.article.type ? kinds.article : withType(kinds.article, item.type);
+    item.type === kinds.article.type
+      ? kinds.article
+      : withType('article', kinds.article, catalog, item.type);
   return fieldRows('article', settings, type)
     .filter((row) => isTextSource(row.source))
     .map((row) => row.field);
@@ -70,7 +72,7 @@ export function retypeBody(input: RetypeInput): {
   removed: Record<string, unknown>;
 } {
   const { to, kinds, catalog, item, values } = input;
-  const resolved = resolveKind(to, kinds[to], catalog);
+  const resolved = resolveKind(to, kinds[to], catalog, new Set());
   if (resolved.type === null) throw new ProblemError({ kind: 'no-type' });
   const destination = resolved.type;
   const removed: Record<string, unknown> = {};

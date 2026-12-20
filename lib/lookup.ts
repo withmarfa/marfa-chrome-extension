@@ -111,8 +111,8 @@ export async function lookUp(
   }
   const catalog = await catalogOf(marfa);
   const known = [
-    resolveKind('page', kinds.page, catalog).type?.id,
-    resolveKind('article', kinds.article, catalog).type?.id,
+    resolveKind('page', kinds.page, catalog, new Set()).type?.id,
+    resolveKind('article', kinds.article, catalog, new Set()).type?.id,
     ...used.filter((type) => catalog.has(type)),
   ].filter((type) => type !== undefined);
   const again = [...new Set(known)].slice(0, MOST_TYPES);

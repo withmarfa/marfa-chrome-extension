@@ -99,7 +99,9 @@ describe('the worker’s answers', () => {
     });
     const worker = {
       ...session(true),
-      status: vi.fn(() => Promise.resolve({ state: 'none' as const })),
+      status: vi.fn(() =>
+        Promise.resolve({ state: 'connected' as const, origin: MARFA, username: 'ada', scope: '' }),
+      ),
       withMarfa: vi.fn((use: (marfa: unknown) => unknown) =>
         use({
           GET: () =>
@@ -136,7 +138,9 @@ describe('the worker’s answers', () => {
     const POST = vi.fn();
     const worker = {
       ...session(true),
-      status: vi.fn(() => Promise.resolve({ state: 'none' as const })),
+      status: vi.fn(() =>
+        Promise.resolve({ state: 'connected' as const, origin: MARFA, username: 'ada', scope: '' }),
+      ),
       withMarfa: vi.fn((use: (marfa: unknown) => unknown) =>
         use({
           GET: () =>

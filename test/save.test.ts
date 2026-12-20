@@ -30,7 +30,13 @@ const settings: Settings = {
 };
 
 function context(): SaveContext {
-  return { settings, catalog: typeCatalog(SHIPPED), typesUsed: [], features: new Map() };
+  return {
+    settings,
+    catalog: typeCatalog(SHIPPED),
+    collections: new Set(),
+    typesUsed: [],
+    features: new Map(),
+  };
 }
 
 const PAGE: PageValues = {
@@ -285,6 +291,46 @@ describe('saveLink and saveImage', () => {
         source_title: 'A story',
       },
     });
+  });
+
+  it('saves to None when the collection in settings isn’t one this Marfa holds', async () => {
+    const link = { ...settings.kinds.link, collection: COLLECTION };
+    const stale = { ...context(), settings: { ...settings, kinds: { ...settings.kinds, link } } };
+    const marfa = testMarfa(async (request) => created((await request.json()) as never));
+    await saveLink(marfa, { address: 'https://other.example/a', text: null }, from, stale, ID);
+    expect(await marfa.sent[0]?.json()).not.toHaveProperty('edges');
+    await saveLink(
+      marfa,
+      { address: 'https://other.example/a', text: null },
+      from,
+      { ...stale, collections: new Set([COLLECTION]) },
+      ID,
+    );
+    expect(await marfa.sent[1]?.json()).toMatchObject({ edges: { 'in-collection': [COLLECTION] } });
+  });
+
+  it('stops before sending when a required field has nothing to fill it', async () => {
+    const clipping: (typeof SHIPPED)[number] = {
+      id: 'acme.clipping',
+      label: 'Clipping',
+      fields: { url: { type: 'url' }, summary: { type: 'string', required: true } },
+      version: 1,
+      provenance: { origin: 'registered', plugin: null, created_by: null },
+      own_roles: [],
+      revision: 'r1',
+      creatable: true,
+    };
+    const link = { ...settings.kinds.link, type: 'acme.clipping' };
+    const owned = {
+      ...context(),
+      settings: { ...settings, kinds: { ...settings.kinds, link } },
+      catalog: typeCatalog([...SHIPPED, clipping]),
+    };
+    const marfa = testMarfa(() => json({}));
+    await expect(
+      saveLink(marfa, { address: 'https://other.example/a', text: null }, from, owned, ID),
+    ).rejects.toMatchObject({ problem: { kind: 'missing-field', field: 'Summary' } });
+    expect(marfa.sent).toEqual([]);
   });
 
   it('uploads the image, then makes its item naming the bytes, titled by its file name', async () => {

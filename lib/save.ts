@@ -1,14 +1,22 @@
 import type { components } from '@withmarfa/client';
+import { settingsFor } from './edit';
 import { imageBytes, type ImageDeps } from './image';
 import { lookUp, type Features, type Found } from './lookup';
 import type { Marfa } from './marfa';
-import { fieldRows, mapItem, resolveKind, type Fallback, type ItemDraft } from './mapping';
+import {
+  fieldRows,
+  mapItem,
+  resolveKind,
+  type Fallback,
+  type ItemDraft,
+  type Mapped,
+} from './mapping';
 import { pageValues } from './page-read';
 import type { PageValues } from './page-values';
 import { ProblemError } from './problems';
-import { withType, type Settings, type Tier } from './settings';
+import type { Settings, Tier } from './settings';
 import type { Kind, Values } from './sources';
-import type { Catalog } from './types';
+import type { Catalog, ResolvedType } from './types';
 import { uuidv7 } from './uuid';
 
 type Item = components['schemas']['Item'];
@@ -44,6 +52,8 @@ export interface PageDraft {
 export interface SaveContext {
   settings: Settings;
   catalog: Catalog;
+  /** The collections named in settings that this Marfa holds. */
+  collections: ReadonlySet<string>;
   typesUsed: string[];
   features: Features;
 }
@@ -78,12 +88,22 @@ async function create(marfa: Marfa, id: string, draft: ItemDraft): Promise<Item>
   return item;
 }
 
-/** The kind and type a page saves as: Article when its text is on and the page has an article. */
-function pageKind(settings: Settings, catalog: Catalog, article: boolean) {
-  const kind: 'page' | 'article' = article ? 'article' : 'page';
-  const resolved = resolveKind(kind, settings.kinds[kind], catalog);
-  if (resolved.type === null) throw new ProblemError({ kind: 'no-type' });
-  return { kind, ...resolved, type: resolved.type };
+function resolved(kind: Kind, context: Pick<SaveContext, 'settings' | 'catalog' | 'collections'>) {
+  const found = resolveKind(
+    kind,
+    context.settings.kinds[kind],
+    context.catalog,
+    context.collections,
+  );
+  if (found.type === null) throw new ProblemError({ kind: 'no-type' });
+  return { ...found, type: found.type };
+}
+
+/** Stops before sending an item Marfa would refuse for an empty required field. */
+function complete(mapped: Mapped, type: ResolvedType): Mapped {
+  const [name] = mapped.missing;
+  if (name === undefined) return mapped;
+  throw new ProblemError({ kind: 'missing-field', field: type.fields.get(name)?.label ?? name });
 }
 
 /** Seam for highlights: runs after a page is first saved, as a selection made before the popup opened becomes one. */
@@ -109,12 +129,8 @@ export async function readSaved(
     client.GET('/items/{id}', { params: { path: { id }, query: { state: 'any' } } }),
   );
   const article = settings.kinds.article.type;
-  const kind: Kind = item.type === article ? 'article' : 'page';
   const type = catalog.get(item.type);
-  const settingsOf =
-    item.type === settings.kinds[kind].type
-      ? settings.kinds[kind]
-      : withType(settings.kinds.page, item.type);
+  const { kind, settings: settingsOf } = settingsFor(settings.kinds, catalog, item.type);
   const noteFields =
     type === undefined
       ? ['notes']
@@ -163,18 +179,18 @@ export async function savePage(
     };
   }
   const values = pageValues(page, draft.note);
-  const { kind, type, settings, fallback } = pageKind(
-    context.settings,
-    context.catalog,
-    draft.articleText && values.article_text !== undefined,
-  );
-  const { item: body, skipped } = mapItem({
-    kind,
-    settings,
+  const kind = draft.articleText && values.article_text !== undefined ? 'article' : 'page';
+  const { type, settings, fallback } = resolved(kind, context);
+  const { item: body, skipped } = complete(
+    mapItem({
+      kind,
+      settings,
+      type,
+      values,
+      placement: { tier: draft.tier, collection: draft.collection, tags: draft.tags },
+    }),
     type,
-    values,
-    placement: { tier: draft.tier, collection: draft.collection, tags: draft.tags },
-  });
+  );
   const item = await create(marfa, draft.id, body);
   const saved: SavedPage = {
     ...savedItem(item),
@@ -206,12 +222,11 @@ async function saveKind(
   marfa: Marfa,
   kind: 'link' | 'image',
   values: Values,
-  context: Pick<SaveContext, 'settings' | 'catalog'>,
+  context: Pick<SaveContext, 'settings' | 'catalog' | 'collections'>,
   id: string,
 ): Promise<SavedItem> {
-  const resolved = resolveKind(kind, context.settings.kinds[kind], context.catalog);
-  if (resolved.type === null) throw new ProblemError({ kind: 'no-type' });
-  const { item } = mapItem({ kind, settings: resolved.settings, type: resolved.type, values });
+  const { type, settings } = resolved(kind, context);
+  const { item } = complete(mapItem({ kind, settings, type, values }), type);
   return savedItem(await create(marfa, id, item));
 }
 
@@ -224,7 +239,7 @@ export function saveLink(
   marfa: Marfa,
   link: LinkTarget,
   page: FromPage,
-  context: Pick<SaveContext, 'settings' | 'catalog'>,
+  context: Pick<SaveContext, 'settings' | 'catalog' | 'collections'>,
   id = uuidv7(),
 ): Promise<SavedItem> {
   const values: Values = { ...fromPageValues(page), link_address: link.address };
@@ -265,7 +280,7 @@ export async function saveImage(
   marfa: Marfa,
   image: ImageTarget,
   page: FromPage,
-  context: Pick<SaveContext, 'settings' | 'catalog'>,
+  context: Pick<SaveContext, 'settings' | 'catalog' | 'collections'>,
   deps: ImageDeps,
   id = uuidv7(),
 ): Promise<SavedItem> {

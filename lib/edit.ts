@@ -1,11 +1,11 @@
 import { RefusedError, type Marfa } from './marfa';
-import { fieldRows, mapItem } from './mapping';
+import { fieldRows, mapItem, withType } from './mapping';
 import { pageValues } from './page-read';
 import type { PageValues } from './page-values';
 import { ProblemError } from './problems';
 import { retypeBody, type StoredItem } from './retype';
 import { Serial } from './serial';
-import { withType, type KindSettings, type Tier } from './settings';
+import type { KindSettings, Tier } from './settings';
 import type { FieldSource, Kind } from './sources';
 import type { Catalog } from './types';
 
@@ -56,14 +56,15 @@ function usesNote(source: FieldSource): boolean {
   return 'template' in source && /\{\{\s*your_note\s*\}\}/.test(source.template);
 }
 
-/** The settings a saved item's type is read with: its kind's, or Page's defaults for a type used before. */
-function settingsFor(
+/** The settings a saved item's type is read with: its kind's, or Page's moved to a type used before. */
+export function settingsFor(
   kinds: EditContext['kinds'],
+  catalog: Catalog,
   type: string,
 ): { kind: Kind; settings: KindSettings } {
   if (type === kinds.article.type) return { kind: 'article', settings: kinds.article };
   if (type === kinds.page.type) return { kind: 'page', settings: kinds.page };
-  return { kind: 'page', settings: withType(kinds.page, type) };
+  return { kind: 'page', settings: withType('page', kinds.page, catalog, type) };
 }
 
 function noteBody(
@@ -75,7 +76,7 @@ function noteBody(
 ): PatchBody {
   const type = catalog.get(snapshot.type);
   if (type === undefined) throw new ProblemError({ kind: 'no-type' });
-  const { kind, settings } = settingsFor(kinds, snapshot.type);
+  const { kind, settings } = settingsFor(kinds, catalog, snapshot.type);
   const rows = fieldRows(kind, settings, type).filter((row) => usesNote(row.source));
   const mapped = mapItem({ kind, settings, type, values: pageValues(page, note) }).item.properties;
   const properties: Record<string, unknown> = {};

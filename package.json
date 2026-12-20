@@ -40,6 +40,7 @@
   },
   "dependencies": {
     "@withmarfa/client": "0.0.159",
+    "approx-string-match": "2.0.3",
     "defuddle": "0.19.13"
   }
 }

@@ -36,6 +36,9 @@ export interface Quote {
 /** A stored quote, whose position may be missing. */
 export type Anchor = Pick<Quote, 'exact' | 'prefix' | 'suffix'> & { start?: number };
 
+/** The longest quote a `core.highlight` holds: Marfa's limit for a string field. */
+export const MOST_QUOTE = 100_000;
+
 const CONTEXT = 32;
 /** Below this score a match is too poor to paint, and the highlight is not found. */
 const LEAST_SCORE = 0.5;

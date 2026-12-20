@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AskError } from '../lib/messages';
-import { readRefusal, signedOutFoot } from '../lib/refusal';
+import { highlightFoot, readRefusal, signedOutFoot } from '../lib/refusal';
 
 function refused(problem: ConstructorParameters<typeof AskError>[0], signedOut = false) {
   return readRefusal(new AskError(problem, signedOut));
@@ -69,5 +69,22 @@ describe('the foot when signed out', () => {
       words: 'Not connected to a Marfa',
       action: 'connect',
     });
+  });
+});
+
+describe('the foot when Save saved the page but not its highlight', () => {
+  it('says so, and offers what fixes the reason', () => {
+    const words = 'The highlight wasn’t saved';
+    expect(highlightFoot({ kind: 'unreachable', origin: 'https://marfa.example' })).toEqual({
+      kind: 'foot',
+      words,
+      action: 'try-again',
+    });
+    expect(highlightFoot({ kind: 'not-allowed', type: 'core.highlight' })).toMatchObject({
+      words,
+      action: 'settings',
+    });
+    expect(highlightFoot({ kind: 'gone' })).toMatchObject({ words, action: 'try-again' });
+    expect(highlightFoot(null)).toMatchObject({ words, action: 'try-again' });
   });
 });

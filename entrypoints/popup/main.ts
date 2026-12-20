@@ -13,21 +13,25 @@ import {
   type PopupDraft,
 } from '../../lib/draft';
 import type { Change, Edited } from '../../lib/edit';
+import { passageOf } from '../../lib/highlight-list';
+import type { Highlight } from '../../lib/highlights';
 import { focusOf, pressesSave } from '../../lib/keys';
 import { LiveEdits, type LiveItem } from '../../lib/live-edit';
 import { ask } from '../../lib/messages';
 import { canReadPage } from '../../lib/page-read';
 import type { PageValues } from '../../lib/page-values';
 import type { Picture } from '../../lib/picture';
+import type { Problem } from '../../lib/problems';
 import { MOST_COLLECTIONS, type Collection, type TagCount } from '../../lib/pickers';
 import {
   ACTION_LABELS,
+  highlightFoot,
   readRefusal,
   signedOutFoot,
   type Action,
   type Foot,
 } from '../../lib/refusal';
-import type { SavedPage } from '../../lib/save';
+import type { PageDraft, SavedPage } from '../../lib/save';
 import { savedWhen } from '../../lib/saved-when';
 import { loadSettings, saveArticleText } from '../../lib/settings';
 import { suggestTags, tagChange, withTags } from '../../lib/tags';
@@ -80,6 +84,8 @@ let lastSaved = new Date();
 let showSavedUntil = 0;
 /** The last turn of the Article text switch that took text away from the item, which Undo puts back. */
 let articleUndo: { on: boolean; removed: Record<string, unknown> } | null = null;
+/** The saved page's highlights, which the list shows under the form. */
+let highlights: Highlight[] = [];
 let activeSuggestion = 0;
 let naming = false;
 
@@ -177,6 +183,41 @@ function fitNote(): void {
   note.style.height = `${String(Math.max(52, note.scrollHeight))}px`;
 }
 
+// The highlights.
+
+function renderHighlights(): void {
+  const list = $('[data-highlight-list]', HTMLElement);
+  list.replaceChildren(
+    ...highlights.map((highlight) => {
+      const entry = document.createElement('li');
+      entry.className = 'highlight';
+      entry.dataset.color = highlight.color;
+      const words = document.createElement('div');
+      const passage = document.createElement('p');
+      passage.className = 'passage';
+      passage.textContent = passageOf(highlight);
+      words.append(passage);
+      if (highlight.note !== '') {
+        const shown = document.createElement('span');
+        shown.className = 't-call t2';
+        shown.textContent = highlight.note;
+        words.append(shown);
+      }
+      entry.append(words);
+      return entry;
+    }),
+  );
+  $('[data-highlight-count]', HTMLElement).textContent = highlights.length.toLocaleString('en-US');
+}
+
+async function loadHighlights(pageId: string): Promise<void> {
+  const listed = await ask({ kind: 'highlights', pageId }).catch(() => null);
+  if (listed === null || mode.kind !== 'saved' || mode.page.id !== pageId) return;
+  highlights = listed;
+  renderHighlights();
+  renderFoot();
+}
+
 // The foot.
 
 function show(selector: string, visible: boolean): void {
@@ -187,6 +228,7 @@ function renderFoot(): void {
   $('[data-foot-sep]', HTMLElement).hidden = mode.kind === 'loading' && values === null;
   foot.hidden = mode.kind === 'loading' && values === null;
   body.toggleAttribute('data-binned-view', mode.kind === 'binned');
+  show('[data-highlights]', mode.kind === 'saved' && highlights.length > 0);
   show('[data-binned]', mode.kind === 'binned');
   const saved = mode.kind === 'saved';
   const ready = mode.kind === 'ready' || mode.kind === 'loading';
@@ -271,7 +313,10 @@ function toSaved(
   },
 ): void {
   const edits = new LiveEdits(page, sendEdit, edited);
+  const again = mode.kind === 'saved' && mode.page.id === page.id;
   mode = { kind: 'saved', page, edits };
+  if (!again) highlights = [];
+  void loadHighlights(page.id);
   fields = shown;
   lastSaved = savedAt;
   problem = null;
@@ -344,10 +389,12 @@ async function save(): Promise<void> {
       toReady(after.page);
       return;
     }
-    if (after.changes.length > 0 || after.make !== null) {
+    const failed = saved.afterSaveFailed;
+    if (after.changes.length > 0 || after.make !== null || failed !== undefined) {
       toSaved(after.page, after.savedAt, after.shown);
       for (const each of after.changes) change(each);
       if (after.make !== null) void makeCollection(after.make.title ?? '', after.make.id);
+      if (failed !== undefined) showHighlightFailed(failed, sent);
     } else {
       mode = { kind: 'saved-now' };
       renderFoot();
@@ -362,6 +409,30 @@ async function save(): Promise<void> {
   } catch (error) {
     busy = false;
     await showRefusal(error, () => void save());
+  }
+}
+
+function showHighlightFailed(failed: Problem | null, sent: PageDraft): void {
+  problem = { ...highlightFoot(failed), retry: () => void saveHighlightAgain(sent) };
+  renderFoot();
+}
+
+/** Sends Save again for the highlight alone: the page is saved, so the worker only brings the item to `fields`. */
+async function saveHighlightAgain(sent: PageDraft): Promise<void> {
+  if (mode.kind !== 'saved' || busy || values === null) return;
+  const { id } = mode.page;
+  busy = true;
+  renderFoot();
+  try {
+    const again = { ...sent, ...fields, note: fields.note.trim() };
+    const saved = await ask({ kind: 'save-page', tabId: tab.id, page: values, draft: again });
+    busy = false;
+    if (saved.afterSaveFailed === undefined) void loadHighlights(id);
+    else showHighlightFailed(saved.afterSaveFailed, sent);
+    renderFoot();
+  } catch (error) {
+    busy = false;
+    await showRefusal(error, () => void saveHighlightAgain(sent));
   }
 }
 

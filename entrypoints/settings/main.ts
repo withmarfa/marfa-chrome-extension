@@ -427,9 +427,10 @@ function render(): void {
   }
 }
 
+// The kinds drawn while typing are older than what was typed, so they are read again once it is written.
 kindPageRoot.addEventListener('focusout', () => {
   setTimeout(() => {
-    if (stale) render();
+    if (stale && !typing()) void flushAll().then(refresh);
   }, 0);
 });
 

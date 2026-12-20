@@ -17,7 +17,7 @@ export function samePage(one: string, other: string): boolean {
   return a.href === b.href;
 }
 
-export interface DraftDefaults {
+interface DraftDefaults {
   id: string;
   page: Pick<KindSettings, 'tier' | 'collection' | 'tags'>;
   /** The Article text switch's last choice. */

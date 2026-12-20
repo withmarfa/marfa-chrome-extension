@@ -18,7 +18,7 @@ export interface Foot {
 }
 
 /** `gone`: the saved page was deleted elsewhere. `signed-out`: the popup asks the status for which foot to show. */
-export type Refusal = Foot | { kind: 'gone' } | { kind: 'signed-out' };
+type Refusal = Foot | { kind: 'gone' } | { kind: 'signed-out' };
 
 function foot(words: string, action: Action): Foot {
   return { kind: 'foot', words, action };

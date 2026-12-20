@@ -4,7 +4,7 @@ export type KeyPress = Pick<
 >;
 
 /** Where focus is, as far as Return is concerned. */
-export type Focus = 'text' | 'control' | 'none';
+type Focus = 'text' | 'control' | 'none';
 
 const CONTROL_ROLES = new Set(['button', 'switch', 'option', 'listbox', 'combobox', 'menuitem']);
 

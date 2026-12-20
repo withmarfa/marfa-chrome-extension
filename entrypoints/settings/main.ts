@@ -300,7 +300,7 @@ async function renderShortcuts(): Promise<void> {
           'span',
           { class: 'ctl' },
           shortcut.keys === null
-            ? el('span', { class: 't2' }, 'Not Set')
+            ? el('span', { class: 't2' }, 'Not set')
             : el('kbd', { class: 'keycap' }, shortcut.keys),
         ),
       ),

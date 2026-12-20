@@ -181,7 +181,7 @@ export function kindNotices(kind: Kind, view: KindView): string[] {
 /** Why the Items row shows a warning, or `null` when the kind saves as set. */
 export function kindWarning(kind: Kind, view: KindView): string | null {
   if (view.type !== null && !view.type.canWrite) return `Can’t save ${view.type.label} yet`;
-  if (view.missing.length > 0) return `Some fields of ${KIND_NAMES[kind]} need a source.`;
+  if (view.missing.length > 0) return 'Some fields need a source.';
   return kindNotices(kind, view)[0] ?? null;
 }
 

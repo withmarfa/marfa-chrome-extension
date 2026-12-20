@@ -129,7 +129,19 @@ describe('Show All', () => {
     expect(shown).toContain('url');
     expect(shown).toContain('title');
     expect(shown).not.toContain('body');
-    expect(shownRows(rows, true)).toEqual(rows);
+    expect(shownRows(rows, true)).toHaveLength(rows.length);
+  });
+
+  it('puts the locked fields first', () => {
+    const rows = pageRows();
+    const locked = rows.filter((row) => row.locked).map((row) => row.field);
+    expect(locked.length).toBeGreaterThan(0);
+    expect(
+      shownRows([...rows].reverse(), true)
+        .slice(0, locked.length)
+        .map((row) => row.field)
+        .sort(),
+    ).toEqual(locked.sort());
   });
 });
 

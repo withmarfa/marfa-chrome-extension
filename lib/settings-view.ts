@@ -130,11 +130,14 @@ export function withSource(
 }
 
 /**
- * The rows Fields shows: the locked and required fields and those with a source, or every field with Show All.
- * The others come from Nothing until the owner chooses.
+ * The rows Fields shows, locked fields first: the locked and required fields and those with a source, or every
+ * field with Show All. The others come from Nothing until the owner chooses.
  */
 export function shownRows(rows: FieldRow[], showAll: boolean): FieldRow[] {
-  return showAll ? rows : rows.filter((row) => row.locked || row.required || row.source !== null);
+  const shown = showAll
+    ? rows
+    : rows.filter((row) => row.locked || row.required || row.source !== null);
+  return [...shown.filter((row) => row.locked), ...shown.filter((row) => !row.locked)];
 }
 
 /** Why a field can't be saved as it is set, in words Settings shows under it, or `null`. */

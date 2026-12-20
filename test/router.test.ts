@@ -40,6 +40,7 @@ const SAMPLES: { [K in Request['kind']]: Extract<Request, { kind: K }> } = {
   'change-address': { kind: 'change-address' },
   kinds: { kind: 'kinds' },
   'page-values': { kind: 'page-values', tabId: 7 },
+  'page-picture': { kind: 'page-picture', tabId: 7, page: { image: null, favicon: null } },
   lookup: { kind: 'lookup', tabId: 7, page: { address: STORY, canonical: null } },
   'save-page': {
     kind: 'save-page',

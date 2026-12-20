@@ -6,6 +6,7 @@ import { marfaOver, type Marfa } from './marfa';
 import { kindsView } from './mapping';
 import type { Answers, Lookup, Request } from './messages';
 import type { PageRead } from './page-read';
+import { pagePicture } from './picture';
 import {
   findCollections,
   knownCollections,
@@ -71,6 +72,12 @@ async function contextOf(
   return { settings, catalog, collections, typesUsed, features, unknownTypes, written };
 }
 
+/** Marks `promise` handled now, for one awaited only after earlier work in the item's turn. */
+function handled<T>(promise: Promise<T>): Promise<T> {
+  promise.catch(() => undefined);
+  return promise;
+}
+
 /** Whether the page at `address` is saved, for the toolbar icon. */
 export async function iconFor(
   session: WorkerSession,
@@ -121,6 +128,8 @@ export function answerer(session: WorkerSession, deps: WorkerDeps) {
       }
       case 'page-values':
         return deps.readPage(request.tabId);
+      case 'page-picture':
+        return pagePicture(request.page, deps.image(request.tabId));
       case 'lookup': {
         const marfa = await marfaOf(session);
         const context = await contextOf(marfa, deps);
@@ -145,28 +154,35 @@ export function answerer(session: WorkerSession, deps: WorkerDeps) {
         return saved;
       }
       case 'edit-page': {
-        const marfa = await marfaOf(session);
-        const settings = await loadSettings(deps.sync);
-        const edited = await editor.edit(marfa, request.edit, {
-          kinds: settings.kinds,
-          catalog: () => catalogOf(marfa),
-          written: deps.written,
-        });
+        // The edit joins the item's turn before any await, as the popup sends each change without waiting.
+        const marfa = handled(marfaOf(session));
+        const context = handled(
+          loadSettings(deps.sync).then((settings) => ({
+            kinds: settings.kinds,
+            catalog: async () => catalogOf(await marfa),
+            written: deps.written,
+          })),
+        );
+        const edited = await editor.edit(marfa, request.edit, context);
         if (request.edit.change.field === 'article') {
           await rememberType(deps.sync, edited.type).catch(() => undefined);
         }
         return edited;
       }
       case 'bin': {
-        const marfa = await marfaOf(session);
-        const binned = await editor.inTurn(request.id, () => binPage(marfa, request.id));
+        const marfa = handled(marfaOf(session));
+        const binned = await editor.inTurn(request.id, async () =>
+          binPage(await marfa, request.id),
+        );
         await deps.showIcon(request.tabId, request.address, 'ready');
         return binned;
       }
       case 'restore': {
-        const marfa = await marfaOf(session);
+        const marfa = handled(marfaOf(session));
         const [page = ''] = request.ids;
-        const restored = await editor.inTurn(page, () => restoreItems(marfa, request.ids));
+        const restored = await editor.inTurn(page, async () =>
+          restoreItems(await marfa, request.ids),
+        );
         await deps.showIcon(request.tabId, request.address, 'saved');
         return restored;
       }

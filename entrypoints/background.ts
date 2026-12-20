@@ -1,6 +1,7 @@
 import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import { originPattern } from '../lib/address';
+import { Drafts } from '../lib/draft';
 import { iconPath, TabIcons } from '../lib/icon';
 import { MOST_IMAGE_BYTES } from '../lib/image';
 import { keptAlive } from '../lib/keep-alive';
@@ -38,7 +39,9 @@ export default defineBackground(() => {
       (await session.status()).state === 'connected',
     lookUp: (address) => iconFor(session, { sync, features, unknownTypes }, address),
   });
+  const drafts = new Drafts(browser.storage.session);
   browser.tabs.onUpdated.addListener((tabId, change, tab) => {
+    if (change.url !== undefined) void drafts.navigated(tabId, change.url);
     if (change.status === 'loading' || change.url !== undefined) void icons.navigated(tabId);
     if (change.status === 'complete') icons.visit(tabId, tab.url);
   });
@@ -52,6 +55,7 @@ export default defineBackground(() => {
   });
   browser.tabs.onRemoved.addListener((tabId) => {
     icons.closed(tabId);
+    void drafts.drop(tabId);
   });
 
   const answer = answerer(session, {

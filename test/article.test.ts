@@ -1,6 +1,15 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
-import { MOST_ELEMENTS, readArticle } from '../lib/article';
+import { Defuddle } from '@defuddle/defuddle';
+import { WikipediaExtractor } from '@defuddle/extractors/wikipedia';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MOST_ELEMENTS, readArticle, type LiveMeasures } from '../lib/article';
+import { ExtractorRegistry } from '../lib/defuddle-extractors';
+
+const LAZY = `<!doctype html><html><body>
+  <figure><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" data-src="/lazy.jpg" alt="Lazy">
+  <noscript><img src="/hidden.jpg" alt="Lazy"></noscript></figure>
+  <p>Words about the picture, enough of them to be worth reading as the page’s article text.</p>
+</body></html>`;
 
 const STORY = `<!doctype html><html lang="en"><head><title>A story</title></head><body>
   <nav><a href="/">Home</a> <a href="/news">News</a></nav>
@@ -18,6 +27,19 @@ const STORY = `<!doctype html><html lang="en"><head><title>A story</title></head
 function parse(html: string): Document {
   return new DOMParser().parseFromString(html, 'text/html');
 }
+
+function changesTo(page: Document, read: () => void): MutationRecord[] {
+  const watch = new MutationObserver(() => undefined);
+  watch.observe(page, { subtree: true, childList: true, attributes: true, characterData: true });
+  read();
+  const changes = watch.takeRecords();
+  watch.disconnect();
+  return changes;
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe('readArticle', () => {
   it('gives the article as Markdown with its word count, without the page’s furniture', () => {
@@ -42,5 +64,54 @@ describe('readArticle', () => {
       article: null,
       reason: 'too-large',
     });
+  });
+
+  it('reads a copy, leaving the live page and its document untouched', () => {
+    const page = parse(LAZY);
+    const createElement = vi.spyOn(page, 'createElement');
+    const createRange = vi.spyOn(page, 'createRange');
+    const changes = changesTo(page, () => {
+      expect(readArticle(page, 'https://example.com/').article).not.toBeNull();
+    });
+    expect(changes).toEqual([]);
+    expect(createElement).not.toHaveBeenCalled();
+    expect(createRange).not.toHaveBeenCalled();
+  });
+
+  it('reads a copy when Defuddle finds no article and falls back to the whole page', () => {
+    const fallback = vi.spyOn(
+      Defuddle.prototype as unknown as { _serializeFallbackBody(): string },
+      '_serializeFallbackBody',
+    );
+    vi.spyOn(
+      Defuddle.prototype as unknown as { parseInternal(): null },
+      'parseInternal',
+    ).mockReturnValue(null);
+    const page = parse(LAZY);
+    const createElement = vi.spyOn(page, 'createElement');
+    const cloneBody = vi.spyOn(page.body, 'cloneNode');
+    const changes = changesTo(page, () => readArticle(page, 'https://example.com/'));
+    expect(fallback).toHaveBeenCalled();
+    expect(changes).toEqual([]);
+    expect(createElement).not.toHaveBeenCalled();
+    expect(cloneBody).not.toHaveBeenCalled();
+  });
+
+  it('relies on Defuddle members that exist', () => {
+    const members: (keyof LiveMeasures)[] = ['_evaluateMediaQueries', 'flattenShadowRoots'];
+    for (const member of members) {
+      expect(typeof (Defuddle.prototype as unknown as LiveMeasures)[member]).toBe('function');
+    }
+  });
+});
+
+describe('the extractor registry', () => {
+  it('leaves the page to Defuddle when an extractor throws', () => {
+    vi.spyOn(WikipediaExtractor.prototype, 'canExtract').mockImplementation(() => {
+      throw new Error('broken');
+    });
+    expect(
+      ExtractorRegistry.findExtractor(parse(STORY), 'https://en.wikipedia.org/wiki/A'),
+    ).toBeNull();
   });
 });

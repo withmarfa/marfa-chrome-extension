@@ -54,6 +54,7 @@ const MAPPINGS: { patterns: (string | RegExp)[]; extractor: Extractor }[] = [
   { patterns: ['leetcode.com'], extractor: LeetCodeExtractor },
 ];
 
+/** As Defuddle's own registry does, an extractor that throws leaves the page to Defuddle's general reading. */
 function find(
   document: Document,
   url: string,
@@ -61,21 +62,20 @@ function find(
   options: ExtractorOptions | undefined,
   fits: (extractor: BaseExtractor) => boolean,
 ): BaseExtractor | null {
-  let domain: string;
   try {
-    domain = new URL(url).hostname;
+    const domain = new URL(url).hostname;
+    for (const { patterns, extractor } of MAPPINGS) {
+      const matches = patterns.some((pattern) =>
+        pattern instanceof RegExp ? pattern.test(url) : domain.includes(pattern),
+      );
+      if (!matches) continue;
+      const instance = new extractor(document, url, schemaOrgData, options);
+      if (fits(instance)) return instance;
+    }
+    return null;
   } catch {
     return null;
   }
-  for (const { patterns, extractor } of MAPPINGS) {
-    const matches = patterns.some((pattern) =>
-      pattern instanceof RegExp ? pattern.test(url) : domain.includes(pattern),
-    );
-    if (!matches) continue;
-    const instance = new extractor(document, url, schemaOrgData, options);
-    if (fits(instance)) return instance;
-  }
-  return null;
 }
 
 /** The interface Defuddle's `defuddle.js` calls on its registry. */

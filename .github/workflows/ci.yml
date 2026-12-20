@@ -1,0 +1,90 @@
+name: CI
+
+# A run that Dependabot starts is held: every job is skipped and the required `Full CI` stays expected.
+# To run it, `gh pr ready --undo <n> && gh pr ready <n>`, or push a commit. Rerunning a held run leaves
+# it held, and closing and reopening the pull request makes Dependabot drop the update.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+
+# A draft and a ready pull request have groups of their own, since in one group the later run cancels the
+# other and can leave `Full CI` unreported. A push to `main` is never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && format('{0}-{1}', github.ref, github.event.pull_request.draft && 'draft' || 'ready') || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # A skipped job satisfies a required check, where a workflow filtered out by `paths` would leave it pending.
+  changes:
+    name: Classify changes
+    if: ${{ !(github.event_name == 'pull_request' && github.actor == 'dependabot[bot]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.classify.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: classify
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: scripts/ci-changes.sh
+
+  # Drafts run it too: the whole job takes about a minute.
+  checks:
+    name: Check, test and build
+    needs: changes
+    if: >-
+      ${{ !(github.event_name == 'pull_request' && github.actor == 'dependabot[bot]')
+      && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+      - name: Test the CI scripts
+        run: |
+          scripts/ci-changes.test.sh
+          scripts/check-pr-description.test.sh
+
+  # On a draft this job is `Draft CI`, so the required `Full CI` stays expected until the run that
+  # marking it ready starts has finished. A skipped job reports its name unevaluated, never `Full CI`,
+  # so a cancelled run cannot leave `Full CI` green.
+  gate:
+    name: ${{ github.event.pull_request.draft && 'Draft CI' || 'Full CI' }}
+    needs: [changes, checks]
+    if: ${{ !cancelled() && !(github.event_name == 'pull_request' && github.actor == 'dependabot[bot]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          case " ${RESULTS} " in
+            *" failure "* | *" cancelled "*)
+              echo "::error::A job failed or was cancelled: ${RESULTS}"
+              exit 1
+              ;;
+          esac

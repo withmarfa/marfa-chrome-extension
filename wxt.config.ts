@@ -5,7 +5,11 @@ import { DEFUDDLE_DIST, defuddleWithoutHosts } from './build/defuddle-without-ho
 export default defineConfig({
   imports: false,
   alias: { '@defuddle': DEFUDDLE_DIST },
-  vite: () => ({ plugins: [defuddleWithoutHosts(), chromeUtf8()] }),
+  vite: () => ({
+    plugins: [defuddleWithoutHosts(), chromeUtf8()],
+    // Vite drops `/*!` notices when it minifies; the BSD license of code adapted from Hypothesis needs its notice kept.
+    build: { rolldownOptions: { output: { comments: { legal: true } } } },
+  }),
   manifestVersion: 3,
   manifest: {
     name: 'Marfa for Chrome',

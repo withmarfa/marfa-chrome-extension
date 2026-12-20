@@ -13,7 +13,7 @@ These hold for every change. A change that breaks one is a defect, whatever else
 
 ### Content scripts
 
-Content scripts run inside web pages, so the service worker treats what they send as untrusted. `lib/router.ts` enforces the first two rules, and `test/router.test.ts` checks them.
+Content scripts run inside web pages, so the service worker treats what they send as untrusted. `lib/router.ts` enforces the first rule, and `test/router.test.ts` checks it. The router hands `answer` only the message, so a message for content scripts must also take the sender before it can read a page's address.
 
 - **Their own small set of messages.** A content script's message is accepted only when `sender.id === runtime.id` and `sender.tab` is set, and only if its kind is in `FROM_CONTENT_SCRIPTS`. That set never holds `begin`, `finish`, `disconnect`, `change-address` or any message that answers a token: those are for the extension's own pages.
 - **The page's address comes from Chrome,** from `sender.tab.url` or `sender.url`, never from the message.

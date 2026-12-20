@@ -16,6 +16,8 @@ const EVERY_REQUEST: Request[] = [
   { kind: 'refresh-profile' },
   { kind: 'disconnect' },
   { kind: 'change-address' },
+  { kind: 'kinds' },
+  { kind: 'page-values', tabId: 7 },
 ];
 
 function routed(ready: Promise<void> = Promise.resolve()) {

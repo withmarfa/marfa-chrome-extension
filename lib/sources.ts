@@ -8,7 +8,7 @@ export type ValueKind = 'text' | 'url' | 'datetime' | 'integer' | 'language' | '
 interface ValueInfo {
   label: string;
   kind: ValueKind;
-  /** The kinds that offer it. Every kind offers a page value. */
+  /** The one kind that offers it; a value without it is offered by every kind. */
   only?: Kind;
   /** Filled by the extension for a locked field and never offered as a choice. */
   internal?: true;

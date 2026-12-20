@@ -1,23 +1,11 @@
-const MONTHS = [
-  'jan',
-  'feb',
-  'mar',
-  'apr',
-  'may',
-  'jun',
-  'jul',
-  'aug',
-  'sep',
-  'oct',
-  'nov',
-  'dec',
-];
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
 const ISO = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/i;
 const EPOCH = /^\d{10}(?:\d{3})?$/;
 const DAY_MONTH_YEAR = /^(?:[a-z]+,?\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]+)\.?,?\s+(\d{4})/i;
 const MONTH_DAY_YEAR = /^(?:[a-z]+,?\s+)?([a-z]+)\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})/i;
-const RFC_2822 = /^(?:[a-z]{3},\s+)?\d{1,2}\s+[a-z]{3}\s+\d{4}\s+\d{2}:\d{2}(?::\d{2})?\s+(?:[+-]\d{4}|[a-z]{2,5})$/i;
+const RFC_2822 =
+  /^(?:[a-z]{3},\s+)?\d{1,2}\s+[a-z]{3}\s+\d{4}\s+\d{2}:\d{2}(?::\d{2})?\s+(?:[+-]\d{4}|[a-z]{2,5})$/i;
 
 function monthOf(word: string): number | null {
   const index = MONTHS.indexOf(word.slice(0, 3).toLowerCase());
@@ -25,7 +13,8 @@ function monthOf(word: string): number | null {
 }
 
 function utcDay(year: number, month: number, day: number): Date | null {
-  const date = new Date(Date.UTC(year, month, day));
+  const date = new Date(0);
+  date.setUTCFullYear(year, month, day);
   return date.getUTCDate() === day && date.getUTCMonth() === month ? date : null;
 }
 

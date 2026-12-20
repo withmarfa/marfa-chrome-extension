@@ -31,7 +31,10 @@ const MAPPINGS: { patterns: (string | RegExp)[]; extractor: Extractor }[] = [
   { patterns: ['twitter.com', /\/x\.com\/.*/], extractor: TwitterExtractor },
   { patterns: ['mail.google.com'], extractor: GmailExtractor },
   { patterns: [/^https?:\/\/chatgpt\.com\/(c|share)\/.*/], extractor: ChatGPTExtractor },
-  { patterns: ['claude.ai', /^https?:\/\/claude\.ai\/(chat|share)\/.*/], extractor: ClaudeExtractor },
+  {
+    patterns: ['claude.ai', /^https?:\/\/claude\.ai\/(chat|share)\/.*/],
+    extractor: ClaudeExtractor,
+  },
   { patterns: [/^https?:\/\/grok\.com\/(chat|share)(\/.*)?$/], extractor: GrokExtractor },
   { patterns: [/^https?:\/\/gemini\.google\.com\/app\/.*/], extractor: GeminiExtractor },
   { patterns: ['github.com', /^https?:\/\/github\.com\/.*/], extractor: GitHubExtractor },

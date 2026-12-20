@@ -79,7 +79,8 @@ export function typeCatalog(listed: readonly ListedType[]): Catalog {
         fields.set(name, {
           name,
           label: definition.label ?? above?.label ?? labelFrom(name),
-          type: format !== null && FORMAT_TYPES.has(format) ? (format as FieldType) : definition.type,
+          type:
+            format !== null && FORMAT_TYPES.has(format) ? (format as FieldType) : definition.type,
           format: format !== null && !FORMAT_TYPES.has(format) ? format : null,
           required: definition.required === true || above?.required === true,
           enumValues: definition.enum_values ?? above?.enumValues ?? [],

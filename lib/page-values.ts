@@ -25,8 +25,7 @@ export interface Article {
 }
 
 export type ArticleRead =
-  | { article: Article }
-  | { article: null; reason: 'too-large' | 'empty' | 'failed' | 'timed-out' };
+  { article: Article } | { article: null; reason: 'too-large' | 'empty' | 'failed' | 'timed-out' };
 
 export interface PageValues extends PageMetadata {
   article: ArticleRead;
@@ -108,7 +107,8 @@ function jsonLd(doc: Document): Record<string, Json>[] {
   return found;
 }
 
-const ARTICLE_TYPES = /^(?:Article|NewsArticle|BlogPosting|Report|ScholarlyArticle|TechArticle|WebPage)$/;
+const ARTICLE_TYPES =
+  /^(?:Article|NewsArticle|BlogPosting|Report|ScholarlyArticle|TechArticle|WebPage)$/;
 
 function isArticle(node: Record<string, Json>): boolean {
   const type = node['@type'];
@@ -149,7 +149,8 @@ export function languageTag(value: string | null | undefined): string | null {
  * name this page or name none, and the document's own title wins otherwise.
  */
 export function readMetadata(doc: Document, address: string): PageMetadata {
-  const base = doc.baseURI || address;
+  const base =
+    webAddress(doc.querySelector('base[href]')?.getAttribute('href'), address) ?? address;
   const here = new URL(address);
   const ogUrl = webAddress(meta(doc, 'og:url'), base);
   const og = ogUrl === null || samePage(new URL(ogUrl), here);
@@ -166,8 +167,7 @@ export function readMetadata(doc: Document, address: string): PageMetadata {
     canonical: acceptCanonical(webAddress(canonicalLink, base), address),
     title: (og ? meta(doc, 'og:title') : null) ?? text(doc.title) ?? meta(doc, 'twitter:title'),
     description:
-      (og ? meta(doc, 'og:description') : null) ??
-      meta(doc, 'description', 'twitter:description'),
+      (og ? meta(doc, 'og:description') : null) ?? meta(doc, 'description', 'twitter:description'),
     author:
       notAddress(meta(doc, 'author', 'article:author', 'parsely-author', 'sailthru.author')) ??
       nameOf(ld('author')) ??
@@ -187,10 +187,11 @@ export function readMetadata(doc: Document, address: string): PageMetadata {
       webAddress(doc.querySelector('link[rel~="image_src" i]')?.getAttribute('href'), base),
     language:
       languageTag(doc.documentElement.getAttribute('lang')) ??
-      languageTag(doc.querySelector('meta[http-equiv="content-language" i]')?.getAttribute('content')) ??
+      languageTag(
+        doc.querySelector('meta[http-equiv="content-language" i]')?.getAttribute('content'),
+      ) ??
       languageTag(meta(doc, 'og:locale')),
-    siteName:
-      meta(doc, 'og:site_name', 'application-name') ?? nameOf(ld('publisher')) ?? null,
+    siteName: meta(doc, 'og:site_name', 'application-name') ?? nameOf(ld('publisher')) ?? null,
     favicon: webAddress(icon, base),
     selection: doc.getSelection()?.toString().trim() || null,
   };

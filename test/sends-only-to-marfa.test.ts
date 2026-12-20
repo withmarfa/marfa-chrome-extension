@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // Hosts that appear in the bundle as names, never as places a request goes.
 const NAMED_ONLY = new Map([['www.w3.org', 'XML and SVG namespaces']]);
 
-const PERMISSIONS = new Set(['storage', 'identity']);
+const PERMISSIONS = new Set(['storage', 'identity', 'activeTab', 'scripting']);
 
 const ADDRESS = /\b(?:https?|wss?|ftp):\/\/([a-z0-9.-]+)/gi;
 // Anchored on what opens a string, a template or a CSS url(), so a comment or a regex is not taken for one.
@@ -91,8 +91,12 @@ describe('the address scan', () => {
 });
 
 // Each holds the one call that may send, so any other line that sends fails the scan. The worker hands its
-// one `fetch` to the session, which sends only to the Marfa the owner chose.
-const SENDS = new Map([['entrypoints/background.ts', 'globalThis.fetch(']]);
+// one `fetch` to the session, which sends only to the Marfa the owner chose. `lib/page-fetch.ts` asks for a
+// resource the page names, without cookies or a referrer.
+const SENDS = new Map([
+  ['entrypoints/background.ts', 'globalThis.fetch('],
+  ['lib/page-fetch.ts', 'globalThis.fetch(url, NO_CREDENTIALS)'],
+]);
 const SENDING = new RegExp(
   [
     /(?<![\w.])fetch\(|\b(globalThis|self|window)\.fetch\b/,

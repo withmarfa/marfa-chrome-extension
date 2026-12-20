@@ -147,7 +147,8 @@ export function readHighlights(stored: unknown): HighlightOptions {
   return {
     showOnPages: bool('showOnPages', DEFAULT_HIGHLIGHTS.showOnPages),
     showBarOnSelection: bool('showBarOnSelection', DEFAULT_HIGHLIGHTS.showBarOnSelection),
-    defaultColor: COLORS.find((color) => color === value.defaultColor) ?? DEFAULT_HIGHLIGHTS.defaultColor,
+    defaultColor:
+      COLORS.find((color) => color === value.defaultColor) ?? DEFAULT_HIGHLIGHTS.defaultColor,
   };
 }
 
@@ -177,7 +178,9 @@ export async function loadSettings(sync: SyncArea): Promise<Settings> {
 /** A setting too large for one key of `storage.sync`, such as a very long template. */
 export class TooLargeError extends Error {
   constructor(readonly bytes: number) {
-    super(`The setting takes ${String(bytes)} bytes; sync storage keeps ${String(MOST_BYTES_PER_KEY)}.`);
+    super(
+      `The setting takes ${String(bytes)} bytes; sync storage keeps ${String(MOST_BYTES_PER_KEY)}.`,
+    );
     this.name = 'TooLargeError';
   }
 }

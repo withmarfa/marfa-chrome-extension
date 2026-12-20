@@ -142,8 +142,9 @@ describe('mapItem', () => {
         type: type('core.media.article'),
         values: PAGE,
       });
-    expect(article({ rating: { fixed: '4' }, progress: { fixed: 'planned' } }).item.properties)
-      .toMatchObject({ rating: 4, progress: 'planned' });
+    expect(
+      article({ rating: { fixed: '4' }, progress: { fixed: 'planned' } }).item.properties,
+    ).toMatchObject({ rating: 4, progress: 'planned' });
     const wrong = article({ rating: { fixed: '9' }, progress: { fixed: 'someday' } });
     expect(wrong.item.properties).not.toHaveProperty('rating');
     expect(wrong.item.properties).not.toHaveProperty('progress');
@@ -293,7 +294,10 @@ describe('fieldRows', () => {
 
   it('never sets a required field to Nothing', () => {
     const required = withField('core.bookmark', 'author', { required: true });
-    const row = rowOf(fieldRows('page', settings({ fields: { author: null } }), required), 'author');
+    const row = rowOf(
+      fieldRows('page', settings({ fields: { author: null } }), required),
+      'author',
+    );
     expect(row.sources.nothing).toBe(false);
     expect(row.source).toEqual({ from: 'page_author' });
   });
@@ -354,7 +358,11 @@ describe('kindsView', () => {
       catalog,
       scope,
     );
-    expect(view.page.type).toMatchObject({ id: 'core.bookmark', label: 'Bookmark', canWrite: true });
+    expect(view.page.type).toMatchObject({
+      id: 'core.bookmark',
+      label: 'Bookmark',
+      canWrite: true,
+    });
     expect(view.article.type).toMatchObject({ id: 'core.media.article', canWrite: false });
     expect(view.page.choices.map((choice) => choice.id)).toEqual([
       'core.media.article',

@@ -55,7 +55,9 @@ function fitting(field: Field): ValueKind[] {
   switch (field.type) {
     case 'string':
       if (field.format === 'bcp47') return ['language'];
-      return field.format === null ? ['text', 'url', 'datetime', 'integer', 'language', 'color'] : [];
+      return field.format === null
+        ? ['text', 'url', 'datetime', 'integer', 'language', 'color']
+        : [];
     case 'url':
       return ['url'];
     case 'datetime':
@@ -105,7 +107,9 @@ function fits(source: FieldSource, sources: Sources): boolean {
 function sourceOf(kind: Kind, settings: KindSettings, field: Field, sources: Sources): FieldSource {
   const named = defaultValue(kind, field.name);
   if (isLocked(kind, field.name)) return named === null ? null : { from: named };
-  const stored = Object.hasOwn(settings.fields, field.name) ? settings.fields[field.name] : undefined;
+  const stored = Object.hasOwn(settings.fields, field.name)
+    ? settings.fields[field.name]
+    : undefined;
   if (stored !== undefined && fits(stored, sources)) return stored;
   if (named !== null && sources.values.includes(named)) return { from: named };
   return null;
@@ -224,7 +228,14 @@ export interface Mapped {
 }
 
 /** One save's item, from the kind's mapping and the values. Empty values and values that don't fit are left out. */
-export function mapItem({ kind, settings, type, values, placement = {}, pageTier }: MapInput): Mapped {
+export function mapItem({
+  kind,
+  settings,
+  type,
+  values,
+  placement = {},
+  pageTier,
+}: MapInput): Mapped {
   const properties: Record<string, unknown> = {};
   const skipped: string[] = [];
   for (const field of type.fields.values()) {
@@ -234,8 +245,10 @@ export function mapItem({ kind, settings, type, values, placement = {}, pageTier
     if (value === SKIP) skipped.push(field.name);
     else properties[field.name] = value;
   }
-  const tier = placement.tier ?? (settings.tier === 'page' ? (pageTier ?? 'library') : settings.tier);
-  const collection = placement.collection === undefined ? settings.collection : placement.collection;
+  const tier =
+    placement.tier ?? (settings.tier === 'page' ? (pageTier ?? 'library') : settings.tier);
+  const collection =
+    placement.collection === undefined ? settings.collection : placement.collection;
   const tags = cleanTags(placement.tags ?? settings.tags);
   const item: ItemDraft = { type: type.id, properties, tier };
   if (tags.length > 0) item.tags = tags;
@@ -281,7 +294,11 @@ export interface KindView {
 }
 
 /** Everything Settings shows about the kinds, from the settings, Marfa's types and what the extension is granted. */
-export function kindsView(settings: Settings, catalog: Catalog, scope: string): Record<Kind, KindView> {
+export function kindsView(
+  settings: Settings,
+  catalog: Catalog,
+  scope: string,
+): Record<Kind, KindView> {
   const entries = KINDS.map((kind): [Kind, KindView] => {
     const resolved = resolveKind(kind, settings.kinds[kind], catalog);
     const current = resolved.type === null ? settings.kinds[kind] : resolved.settings;

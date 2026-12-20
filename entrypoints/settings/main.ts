@@ -427,7 +427,7 @@ function render(): void {
   }
 }
 
-// The kinds drawn while typing are older than what was typed, so they are read again once it is written.
+// The kinds read while typing predate the typed text, so it is written before they are read again.
 kindPageRoot.addEventListener('focusout', () => {
   setTimeout(() => {
     if (stale && !typing()) void flushAll().then(refresh);

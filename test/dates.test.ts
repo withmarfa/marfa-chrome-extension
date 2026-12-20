@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseDate } from '../lib/dates';
+import { parseDate, parseDay } from '../lib/dates';
 
 describe('parseDate', () => {
   it.each([
@@ -32,4 +32,24 @@ describe('parseDate', () => {
   ])('reads nothing from %s', (text) => {
     expect(parseDate(text)).toBeNull();
   });
+});
+
+describe('parseDay', () => {
+  it.each([
+    ['2026-12-12', '2026-12-12'],
+    ['2026-12-12T00:30:00+05:30', '2026-12-12'],
+    ['2026-12-12T23:30:00-08:00', '2026-12-12'],
+    ['Sat, 12 Dec 2026 00:30:00 +0530', '2026-12-12'],
+    ['December 12, 2026 11:45 PM PST', '2026-12-12'],
+    ['1765531800', '2025-12-12'],
+  ])('reads %s as %s', (text, expected) => {
+    expect(parseDay(text)).toBe(expected);
+  });
+
+  it.each(['', 'garbage', '2026-02-30T10:00:00Z', '0999-12-12T10:00:00Z'])(
+    'reads nothing from %s',
+    (text) => {
+      expect(parseDay(text)).toBeNull();
+    },
+  );
 });

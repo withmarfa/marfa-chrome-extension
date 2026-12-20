@@ -22,12 +22,17 @@ export interface Field {
   maximum: number | null;
 }
 
-/** A type with what it inherits resolved, since `GET /types` lists only each type's own fields. */
+/**
+ * A type with what it inherits resolved: `GET /types` lists the types Marfa ships with their inherited fields, but a
+ * plugin's types with only their own.
+ */
 export interface ResolvedType {
   id: string;
   label: string;
   icon: string | null;
   creatable: boolean;
+  /** An item can be in it, as Series and Album can, so it isn't something saved from a page. */
+  container: boolean;
   /** The type, then each type above it. */
   chain: string[];
   /** Inherited fields first, each where the topmost type declares it. */
@@ -60,7 +65,7 @@ function chainOf(id: string, byId: Map<string, ListedType>): string[] | null {
   return chain;
 }
 
-/** The types `GET /types` listed, each with its inherited fields and hints. A type whose chain is broken is left out. */
+/** The types `GET /types` listed, with their inherited fields and hints. A type whose chain is broken is left out. */
 export function typeCatalog(listed: readonly ListedType[]): Catalog {
   const byId = new Map(listed.map((type) => [type.id, type]));
   const catalog: Catalog = new Map();
@@ -99,6 +104,7 @@ export function typeCatalog(listed: readonly ListedType[]): Catalog {
       label: listedType.label ?? labelFrom(listedType.id.split('.').at(-1) ?? listedType.id),
       icon: hint('icon') ?? null,
       creatable: listedType.creatable,
+      container: listedType.roles?.includes('container') === true,
       chain,
       fields,
     });
@@ -110,7 +116,8 @@ const NOT_OFFERED = /^(system|app|marfa)\./;
 
 /**
  * Whether items of a kind can be saved as `type`: one a person can create, with a URL field for a page, an
- * article or a link and a stored file for an image. A file type takes only an image, whose bytes it holds.
+ * article or a link and a stored file for an image. A file type takes only an image, whose bytes it holds, and a
+ * container, such as a series, isn't a page.
  */
 export function suits(kind: Kind, type: ResolvedType): boolean {
   if (!type.creatable || NOT_OFFERED.test(type.id)) return false;
@@ -121,7 +128,7 @@ export function suits(kind: Kind, type: ResolvedType): boolean {
     case 'image':
       return isFile;
     default:
-      return !isFile && type.fields.get('url')?.type === 'url';
+      return !isFile && !type.container && type.fields.get('url')?.type === 'url';
   }
 }
 

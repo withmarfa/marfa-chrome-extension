@@ -9,7 +9,7 @@ export interface PageMetadata {
   title: string | null;
   description: string | null;
   author: string | null;
-  /** An ISO 8601 time in UTC. */
+  /** As the page writes it, so a date field keeps the page's own day. */
   published: string | null;
   image: string | null;
   language: string | null;
@@ -178,8 +178,8 @@ export function readMetadata(doc: Document, address: string): PageMetadata {
         typeof ld('datePublished') === 'string' ? (ld('datePublished') as string) : null,
         doc.querySelector('time[datetime]')?.getAttribute('datetime'),
       ]
-        .map((value) => (value ? parseDate(value) : null))
-        .find((value) => value !== null) ?? null,
+        .map((value) => value?.trim())
+        .find((value) => value !== undefined && parseDate(value) !== null) ?? null,
     image:
       webAddress(og ? meta(doc, 'og:image', 'og:image:url', 'og:image:secure_url') : null, base) ??
       webAddress(meta(doc, 'twitter:image', 'twitter:image:src'), base) ??

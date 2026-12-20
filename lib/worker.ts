@@ -33,11 +33,25 @@ export function answerer(session: WorkerSession, deps: WorkerDeps) {
       case 'change-address':
         return { confirmed: await session.disconnect({ forgetAddress: true }) };
       case 'kinds': {
+        const settings = await loadSettings(deps.sync);
         const { data } = await session.withMarfa((marfa) => marfa.GET('/types'));
         if (data === undefined) throw new Error('Marfa did not list its types.');
+        const catalog = typeCatalog(data.data);
+        const named = [...new Set(Object.values(settings.kinds).map((kind) => kind.collection))];
+        const ids = named.filter((id) => id !== null);
+        const collections = new Set<string>();
+        if (ids.length > 0) {
+          const found = await session.withMarfa((marfa) =>
+            marfa.POST('/items/bulk-get', { body: { ids } }),
+          );
+          if (found.data === undefined) throw new Error('Marfa did not read the collections.');
+          for (const item of found.data.data) {
+            if (catalog.get(item.type)?.container === true) collections.add(item.id);
+          }
+        }
         const status = await session.status();
         const scope = status.state === 'none' ? '' : status.scope;
-        return kindsView(await loadSettings(deps.sync), typeCatalog(data.data), scope);
+        return kindsView(settings, catalog, collections, scope);
       }
       case 'page-values':
         return deps.readPage(request.tabId);

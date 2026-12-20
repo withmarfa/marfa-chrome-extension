@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import {
+  cleanTags,
   defaultKind,
   DEFAULT_HIGHLIGHTS,
   kindKey,
@@ -10,7 +11,6 @@ import {
   saveHighlights,
   saveKind,
   TooLargeError,
-  withType,
   type SyncArea,
 } from '../lib/settings';
 
@@ -99,6 +99,33 @@ describe('loadSettings', () => {
   });
 });
 
+describe('cleanTags', () => {
+  it('keeps the tags Marfa takes, trimmed and each once', () => {
+    expect(cleanTags([' reading ', 'reading', '\uFEFF', 'a.b', '😀'.repeat(128), 'x'])).toEqual([
+      'reading',
+      '\uFEFF',
+      'a.b',
+      '😀'.repeat(128),
+      'x',
+    ]);
+  });
+
+  it.each([
+    ['empty', ''],
+    ['blank', ' \t\n'],
+    ['blank in Unicode’s sense, as Marfa reads it', '\t\u00A0\u2003\u0085\u3000'],
+    ['a dot', '.'],
+    ['two dots', ' .. '],
+    ['too long', '😀'.repeat(129)],
+  ])('drops a tag that is %s', (_, tag) => {
+    expect(cleanTags([tag, 'kept'])).toEqual(['kept']);
+  });
+
+  it('trims the space JavaScript leaves, such as U+0085', () => {
+    expect(cleanTags(['\u0085news\u0085'])).toEqual(['news']);
+  });
+});
+
 describe('saving', () => {
   it('saves each kind under its own key in sync storage and reads it back', async () => {
     const sync = fakeBrowser.storage.sync;
@@ -126,14 +153,5 @@ describe('saving', () => {
     const huge = { ...defaultKind('page'), fields: { title: { template: 'x'.repeat(9000) } } };
     await expect(saveKind(sync, 'page', huge)).rejects.toBeInstanceOf(TooLargeError);
     expect(set).not.toHaveBeenCalled();
-  });
-
-  it('drops the field choices when the type changes', () => {
-    const page = { ...defaultKind('page'), fields: { title: { fixed: 'x' } } };
-    expect(withType(page, 'core.media.article')).toEqual({
-      ...page,
-      type: 'core.media.article',
-      fields: {},
-    });
   });
 });

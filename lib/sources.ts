@@ -12,6 +12,7 @@ interface ValueInfo {
   only?: Kind;
   /** Filled by the extension for a locked field and never offered as a choice. */
   internal?: true;
+  notInTemplates?: true;
 }
 
 /**
@@ -28,8 +29,8 @@ export const VALUES = {
   page_language: { label: 'Page Language', kind: 'language' },
   site_name: { label: 'Site Name', kind: 'text' },
   your_note: { label: 'Your Note', kind: 'text' },
-  article_text: { label: 'Article Text', kind: 'text', only: 'article' },
-  word_count: { label: 'Word Count', kind: 'integer', only: 'article' },
+  article_text: { label: 'Article Text', kind: 'text', only: 'article', notInTemplates: true },
+  word_count: { label: 'Word Count', kind: 'integer', only: 'article', notInTemplates: true },
   link_address: { label: 'Link Address', kind: 'url', only: 'link' },
   link_text: { label: 'Link Text', kind: 'text', only: 'link' },
   image_address: { label: 'Image Address', kind: 'url', only: 'image' },
@@ -68,6 +69,11 @@ export function offeredValues(kind: Kind): ValueId[] {
     const info = infoOf(id);
     return info.internal !== true && (info.only === undefined || info.only === kind);
   });
+}
+
+/** The values a kind's templates can name. */
+export function templateValues(kind: Kind): ValueId[] {
+  return offeredValues(kind).filter((id) => infoOf(id).notInTemplates !== true);
 }
 
 export function valueKind(id: ValueId): ValueKind {

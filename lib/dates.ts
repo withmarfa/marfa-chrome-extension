@@ -47,6 +47,11 @@ export function parseDate(text: string): string | null {
     return sensible(new Date(value.length === 10 ? number * 1000 : number));
   }
   if (RFC_2822.test(value)) return sensible(new Date(value));
+  return writtenOut(value);
+}
+
+/** A date written out in English, such as `12 December 2026`, at midnight UTC; any time after it is left. */
+function writtenOut(value: string): string | null {
   const dayFirst = DAY_MONTH_YEAR.exec(value);
   if (dayFirst) {
     const month = monthOf(dayFirst[2] ?? '');
@@ -62,4 +67,14 @@ export function parseDate(text: string): string | null {
     }
   }
   return null;
+}
+
+/**
+ * The calendar date a page states, as `YYYY-MM-DD`, or `null`. A time keeps its own date, whatever its offset:
+ * `2026-12-12T00:30:00+05:30` is 12 December, though it is the 11th in UTC.
+ */
+export function parseDay(text: string): string | null {
+  const value = text.trim();
+  if (ISO.test(value)) return parseDate(value.slice(0, 10))?.slice(0, 10) ?? null;
+  return (writtenOut(value) ?? parseDate(value))?.slice(0, 10) ?? null;
 }

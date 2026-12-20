@@ -85,13 +85,19 @@ function record(value: unknown): Record<string, unknown> {
     : {};
 }
 
-/** Tags as Marfa takes them: trimmed, each once, none empty or longer than 128 characters, at most 100. */
+/** Unicode's White_Space, which Marfa's blank test uses; JavaScript's `trim` leaves U+0085 and takes U+FEFF. */
+const EDGE_SPACE = /^\p{White_Space}+|\p{White_Space}+$/gu;
+
+/**
+ * Tags as Marfa takes them: trimmed, each once, at most 100, and none empty, `.` or `..` (a URL path can't name
+ * them) or longer than 128 characters.
+ */
 export function cleanTags(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   const tags = value
     .filter((tag): tag is string => typeof tag === 'string')
-    .map((tag) => tag.trim())
-    .filter((tag) => tag !== '' && Array.from(tag).length <= LONGEST_TAG);
+    .map((tag) => tag.replace(EDGE_SPACE, ''))
+    .filter((tag) => !['', '.', '..'].includes(tag) && Array.from(tag).length <= LONGEST_TAG);
   return [...new Set(tags)].slice(0, MOST_TAGS);
 }
 
@@ -198,11 +204,6 @@ async function save(sync: SyncArea, key: string, value: unknown): Promise<void> 
 /** Saves a kind's settings as `readKind` reads them back. */
 export function saveKind(sync: SyncArea, kind: Kind, settings: KindSettings): Promise<void> {
   return save(sync, kindKey(kind), readKind(kind, settings));
-}
-
-/** The kind's settings on another type: the field choices belonged to the old type, so they go. */
-export function withType(settings: KindSettings, type: string): KindSettings {
-  return { ...settings, type, fields: {} };
 }
 
 export function saveHighlights(sync: SyncArea, options: HighlightOptions): Promise<void> {

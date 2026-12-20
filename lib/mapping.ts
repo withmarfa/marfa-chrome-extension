@@ -1,19 +1,13 @@
-import { parseDate } from './dates';
+import { parseDate, parseDay } from './dates';
 import { languageTag } from './page-values';
-import {
-  cleanTags,
-  DEFAULT_TYPES,
-  type KindSettings,
-  type Settings,
-  type Tier,
-  withType,
-} from './settings';
+import { cleanTags, DEFAULT_TYPES, type KindSettings, type Settings, type Tier } from './settings';
 import {
   defaultValue,
   isInternal,
   isLocked,
   KINDS,
   offeredValues,
+  templateValues,
   valueKind,
   type FieldSource,
   type Kind,
@@ -21,7 +15,7 @@ import {
   type ValueKind,
   type Values,
 } from './sources';
-import { renderTemplate } from './template';
+import { renderTemplate, templateProblem } from './template';
 import {
   suits,
   typeChoice,
@@ -174,7 +168,7 @@ function coerce(field: Field, value: string | number): unknown {
     case 'datetime':
       return parseDate(text) ?? SKIP;
     case 'date':
-      return parseDate(text)?.slice(0, 10) ?? SKIP;
+      return parseDay(text) ?? SKIP;
     case 'integer':
     case 'number':
       return text === '' ? SKIP : inRange(field, Number(text));
@@ -189,10 +183,18 @@ function coerce(field: Field, value: string | number): unknown {
   }
 }
 
-function produce(source: FieldSource, values: Values): string | number | undefined {
+/** Why Settings can't keep a template for one of the kind's fields, or `null` when it can. */
+export function templateProblemFor(kind: Kind, template: string): string | null {
+  return templateProblem(template, templateValues(kind));
+}
+
+function produce(kind: Kind, source: FieldSource, values: Values): string | number | undefined {
   if (source === null) return undefined;
   if ('from' in source) return values[source.from];
-  return 'fixed' in source ? source.fixed : renderTemplate(source.template, values);
+  if ('fixed' in source) return source.fixed;
+  if (templateProblemFor(kind, source.template) !== null) return undefined;
+  const named = templateValues(kind).filter((id) => values[id] !== undefined);
+  return renderTemplate(source.template, Object.fromEntries(named.map((id) => [id, values[id]])));
 }
 
 /** What the owner chose in the popup for this save, over the kind's settings. */
@@ -225,9 +227,14 @@ export interface Mapped {
   item: ItemDraft;
   /** Fields whose value didn't fit, such as a date the page wrote in a way no one reads. */
   skipped: string[];
+  /** Required fields left empty, which Marfa refuses: the save stops and names them. */
+  missing: string[];
 }
 
-/** One save's item, from the kind's mapping and the values. Empty values and values that don't fit are left out. */
+/**
+ * One save's item, from the kind's mapping and the values. Empty values and values that don't fit are left out. A
+ * required title with nothing to fill it takes the saved thing's address.
+ */
 export function mapItem({
   kind,
   settings,
@@ -239,12 +246,23 @@ export function mapItem({
   const properties: Record<string, unknown> = {};
   const skipped: string[] = [];
   for (const field of type.fields.values()) {
-    const raw = produce(sourceOf(kind, settings, field, sourcesFor(kind, field)), values);
+    const source = sourceOf(kind, settings, field, sourcesFor(kind, field));
+    const raw = produce(kind, source, values);
+    if (source !== null && 'template' in source && raw === undefined) skipped.push(field.name);
     if (raw === undefined || String(raw).trim() === '') continue;
     const value = coerce(field, raw);
     if (value === SKIP) skipped.push(field.name);
     else properties[field.name] = value;
   }
+  const title = type.fields.get('title');
+  const address = values[defaultValue(kind, 'url') ?? 'page_address'];
+  if (title?.required === true && !Object.hasOwn(properties, 'title') && address !== undefined) {
+    const value = coerce(title, address);
+    if (value !== SKIP) properties.title = value;
+  }
+  const missing = [...type.fields.values()]
+    .filter((field) => field.required && !Object.hasOwn(properties, field.name))
+    .map((field) => field.name);
   const tier =
     placement.tier ?? (settings.tier === 'page' ? (pageTier ?? 'library') : settings.tier);
   const collection =
@@ -253,7 +271,7 @@ export function mapItem({
   const item: ItemDraft = { type: type.id, properties, tier };
   if (tags.length > 0) item.tags = tags;
   if (collection !== null) item.edges = { 'in-collection': [collection] };
-  return { item, skipped };
+  return { item, skipped, missing };
 }
 
 /** Why a kind saves as its default type instead of the one chosen. */
@@ -262,23 +280,72 @@ export interface Fallback {
   reason: 'missing' | 'unsuitable';
 }
 
-export type Resolved =
+/**
+ * The kind's settings on another type. A field choice stays while the new type has a field of the same name and
+ * kind that can take it; the rest go.
+ */
+export function withType(
+  kind: Kind,
+  settings: KindSettings,
+  catalog: Catalog,
+  type: string,
+): KindSettings {
+  const before = catalog.get(settings.type)?.fields;
+  const after = catalog.get(type)?.fields;
+  const fields = Object.entries(settings.fields).filter(([name, source]) => {
+    const field = after?.get(name);
+    const was = before?.get(name);
+    if (field === undefined || !fits(source, sourcesFor(kind, field))) return false;
+    return was === undefined || (was.type === field.type && was.format === field.format);
+  });
+  return { ...settings, type, fields: Object.fromEntries(fields) };
+}
+
+export type Resolved = (
   | { type: ResolvedType; settings: KindSettings; fallback?: Fallback }
-  | { type: null; fallback: Fallback };
+  | { type: null; settings: KindSettings; fallback: Fallback }
+) & {
+  /** The collection chosen in settings, when it isn't one in this Marfa; the kind saves to None instead. */
+  missingCollection?: string;
+};
 
 /**
- * The type a kind saves as. A chosen type Marfa no longer has, or that no longer suits the kind, gives way to
- * the default type, with the field choices made for the old one dropped.
+ * The type and collection a kind saves to. A chosen type Marfa no longer has, or that no longer suits the kind,
+ * gives way to the default type. A collection that isn't among `collections`, such as one synced from a profile
+ * on another Marfa, gives way to None.
  */
-export function resolveKind(kind: Kind, settings: KindSettings, catalog: Catalog): Resolved {
+export function resolveKind(
+  kind: Kind,
+  stored: KindSettings,
+  catalog: Catalog,
+  collections: ReadonlySet<string>,
+): Resolved {
+  const gone =
+    stored.collection !== null && !collections.has(stored.collection) ? stored.collection : null;
+  const settings = gone === null ? stored : { ...stored, collection: null };
+  const extra = gone === null ? {} : { missingCollection: gone };
   const chosen = catalog.get(settings.type);
-  if (chosen !== undefined && suits(kind, chosen)) return { type: chosen, settings };
+  if (chosen !== undefined && suits(kind, chosen)) return { type: chosen, settings, ...extra };
   const fallback: Fallback = { from: settings.type, reason: chosen ? 'unsuitable' : 'missing' };
   const standard = catalog.get(DEFAULT_TYPES[kind]);
   if (standard === undefined || !suits(kind, standard) || standard.id === settings.type) {
-    return { type: null, fallback };
+    return { type: null, settings, fallback, ...extra };
   }
-  return { type: standard, settings: withType(settings, standard.id), fallback };
+  const moved = withType(kind, settings, catalog, standard.id);
+  return { type: standard, settings: moved, fallback, ...extra };
+}
+
+/** The required fields the kind's mapping can never fill: no source, or a fixed value or template that can't. */
+function unfillable(kind: Kind, settings: KindSettings, type: ResolvedType): string[] {
+  return [...type.fields.values()]
+    .filter((field) => field.required && !isInternal(kind, field.name))
+    .filter((field) => {
+      const source = sourceOf(kind, settings, field, sourcesFor(kind, field));
+      if (source === null) return field.name !== 'title' || defaultValue(kind, 'url') === null;
+      if ('fixed' in source) return coerce(field, source.fixed) === SKIP;
+      return 'template' in source && templateProblemFor(kind, source.template) !== null;
+    })
+    .map((field) => field.name);
 }
 
 export interface KindView {
@@ -286,6 +353,9 @@ export interface KindView {
   /** The type it saves as, or `null` when Marfa has no type for it. */
   type: TypeChoice | null;
   fallback?: Fallback;
+  missingCollection?: string;
+  /** Required fields the mapping can't fill, so saving stops until the owner chooses a source. */
+  missing: string[];
   choices: TypeChoice[];
   tier: KindSettings['tier'];
   collection: string | null;
@@ -293,18 +363,23 @@ export interface KindView {
   fields: FieldRow[];
 }
 
-/** Everything Settings shows about the kinds, from the settings, Marfa's types and what the extension is granted. */
+/**
+ * Everything Settings shows about the kinds, from the settings, Marfa's types, the collections among those the
+ * settings name that Marfa has, and what the extension is granted.
+ */
 export function kindsView(
   settings: Settings,
   catalog: Catalog,
+  collections: ReadonlySet<string>,
   scope: string,
 ): Record<Kind, KindView> {
   const entries = KINDS.map((kind): [Kind, KindView] => {
-    const resolved = resolveKind(kind, settings.kinds[kind], catalog);
-    const current = resolved.type === null ? settings.kinds[kind] : resolved.settings;
+    const resolved = resolveKind(kind, settings.kinds[kind], catalog, collections);
+    const current = resolved.settings;
     const view: KindView = {
       enabled: current.enabled,
       type: resolved.type === null ? null : typeChoice(resolved.type, scope),
+      missing: resolved.type === null ? [] : unfillable(kind, current, resolved.type),
       choices: typeChoices(kind, catalog, scope),
       tier: current.tier,
       collection: current.collection,
@@ -312,6 +387,9 @@ export function kindsView(
       fields: resolved.type === null ? [] : fieldRows(kind, current, resolved.type),
     };
     if (resolved.fallback !== undefined) view.fallback = resolved.fallback;
+    if (resolved.missingCollection !== undefined) {
+      view.missingCollection = resolved.missingCollection;
+    }
     return [kind, view];
   });
   return Object.fromEntries(entries) as Record<Kind, KindView>;

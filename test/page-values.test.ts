@@ -29,7 +29,7 @@ describe('readMetadata', () => {
       title: 'A story',
       description: 'What happened',
       author: 'Ada Lovelace',
-      published: '2026-12-12T08:30:00.000Z',
+      published: '2026-12-12T09:30:00+01:00',
       image: 'https://example.com/images/story.jpg',
       language: 'en-GB',
       siteName: 'Example',
@@ -87,7 +87,7 @@ describe('readMetadata', () => {
     const read = readMetadata(doc, 'https://news.example/a/b');
     expect(read).toMatchObject({
       author: 'Ada, Grace',
-      published: '2026-12-12T00:00:00.000Z',
+      published: '12 December 2026',
       image: 'https://news.example/a/img/lead.png',
       siteName: 'The Daily',
     });
@@ -105,7 +105,7 @@ describe('readMetadata', () => {
 
   it('reads a date from a time element', () => {
     const doc = page('', '<time datetime="1765531800">Friday</time>');
-    expect(readMetadata(doc, 'https://example.com/').published).toBe('2025-12-12T09:30:00.000Z');
+    expect(readMetadata(doc, 'https://example.com/').published).toBe('1765531800');
   });
 
   it('resolves addresses against the page’s base', () => {

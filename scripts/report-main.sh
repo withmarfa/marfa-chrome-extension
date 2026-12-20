@@ -31,8 +31,9 @@ Fix main forward. The next run that passes closes this issue."
 esac
 
 [[ -n "${open}" ]] || exit 0
-last="$(gh run list --workflow "${other}" --branch main --limit 1 --json conclusion \
-  --jq '.[0].conclusion // ""')"
+# --branch main also matches pull request runs from a fork's own main.
+last="$(gh run list --workflow "${other}" --branch main --limit 20 --json conclusion,event \
+  --jq 'map(select(.event != "pull_request")) | .[0].conclusion // ""')"
 case "${last}" in
   failure | cancelled | timed_out | startup_failure) exit 0 ;;
 esac

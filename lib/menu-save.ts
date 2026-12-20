@@ -1,9 +1,10 @@
 import { newDraft, toSend, type Drafts, type PopupDraft } from './draft';
-import { menuClick, type ClickInfo, type ClickTab, type MenuClick } from './menu';
+import { highlightCommand, menuClick, type ClickInfo, type ClickTab, type MenuClick } from './menu';
 import type { Answer } from './messages';
 import type { PageRead } from './page-read';
-import { ProblemError } from './problems';
-import { NO_SELECTION } from './selection';
+import { ProblemError, type Problem } from './problems';
+import type { PageSaved } from './save';
+import { NO_SELECTION, type Selection, type Unselected } from './selection';
 import { SignedOutError } from './session';
 import type { Settings } from './settings';
 
@@ -15,11 +16,18 @@ export interface PillView {
   ms: number;
 }
 
-export type MenuSaved = 'saved' | 'in-bin' | 'unreadable';
+export type MenuSaved =
+  | 'saved'
+  | 'in-bin'
+  | 'unreadable'
+  | { unselected: Unselected }
+  /** The page is saved, but its highlight isn't, for this reason when one is known. */
+  | { notHighlighted: Problem | null };
 
 export interface MenuSaveDeps {
   answer: Answer;
-  readPage: (tabId: number) => Promise<PageRead>;
+  /** `article: false` reads the page without its article, which takes longest. */
+  readPage: (tabId: number, parts?: { article?: false }) => Promise<PageRead>;
   drafts: Pick<Drafts, 'load' | 'keep' | 'drop'>;
   settings: () => Promise<Settings>;
   newId: () => string;
@@ -30,7 +38,7 @@ export interface MenuClickDeps extends MenuSaveDeps {
   find: (click: MenuClick, id: string) => Promise<string | null>;
   /** Runs `drawPill` in the frame clicked. */
   pill: (click: MenuClick, view: PillView, id: string) => Promise<void>;
-  /** The images saving now, by tab and address. */
+  /** The images saving now, by tab and address, and the tabs whose selection is being highlighted. */
   saving: Set<string>;
 }
 
@@ -60,9 +68,22 @@ export function linkText(text: string | null | undefined): string | null {
   return `${(space > 0 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
+/** A selection to save as a highlight with its page, and the page as read already when it is saved. */
+interface WithHighlight {
+  selection: Selection;
+  id: string;
+  read: PageRead | null;
+}
+
+function menuSaved(saved: PageSaved): MenuSaved {
+  if (saved.existing && saved.page.state === 'trashed') return 'in-bin';
+  return saved.afterSaveFailed === undefined ? 'saved' : { notHighlighted: saved.afterSaveFailed };
+}
+
 async function savePageFromMenu(
-  click: Extract<MenuClick, { kind: 'page' }>,
+  click: MenuClick,
   deps: MenuSaveDeps,
+  highlight: WithHighlight | null = null,
 ): Promise<MenuSaved> {
   const [stored, settings] = await Promise.all([
     deps.drafts.load(click.tabId, click.address),
@@ -70,18 +91,35 @@ async function savePageFromMenu(
   ]);
   const draft = menuDraft(stored, { id: deps.newId(), settings });
   if (stored === null) await deps.drafts.keep(click.tabId, click.address, draft);
-  const read = await deps.readPage(click.tabId);
+  const read = highlight?.read ?? (await deps.readPage(click.tabId));
   if (!read.readable) return 'unreadable';
   const { make, draft: sent } = toSend(draft);
   if (make !== null) {
     await deps.answer({ kind: 'new-collection', title: make.title ?? '', id: make.id });
   }
   if (read.page.article.article === null) sent.articleText = false;
-  // Save Page is not Highlight: a selection on the page doesn't become a highlight.
-  const page = { ...read.page, selection: NO_SELECTION };
+  if (highlight !== null) sent.highlight = highlight.id;
+  const page = { ...read.page, selection: highlight?.selection ?? NO_SELECTION };
   const saved = await deps.answer({ kind: 'save-page', tabId: click.tabId, page, draft: sent });
   await deps.drafts.drop(click.tabId);
-  return saved.existing && saved.page.state === 'trashed' ? 'in-bin' : 'saved';
+  return menuSaved(saved);
+}
+
+/**
+ * Saves the selection as a highlight, with its page when the page isn't saved yet. The selection is read first,
+ * without the article, so a page already saved needs no more; a page to save is read again in full.
+ */
+async function highlightFromMenu(click: MenuClick, deps: MenuSaveDeps): Promise<MenuSaved> {
+  if (!(await deps.settings()).kinds.highlight.enabled) {
+    throw new ProblemError({ kind: 'highlights-off' });
+  }
+  const quick = await deps.readPage(click.tabId, { article: false });
+  if (!quick.readable) return 'unreadable';
+  const { selection } = quick.page;
+  if (selection.quote === null) return { unselected: selection.reason };
+  const found = await deps.answer({ kind: 'lookup', tabId: click.tabId, page: quick.page });
+  const read = found.state === 'saved' ? quick : null;
+  return savePageFromMenu(click, deps, { selection, id: deps.newId(), read });
 }
 
 /** Saves what the owner clicked. `found` is the link's text or the image's alt text, when the page gave it. */
@@ -93,6 +131,8 @@ export async function saveFromMenu(
   switch (click.kind) {
     case 'page':
       return savePageFromMenu(click, deps);
+    case 'highlight':
+      return highlightFromMenu(click, deps);
     case 'link':
       await deps.answer({
         kind: 'save-link',
@@ -147,6 +187,8 @@ function problemFor(error: unknown): PillView {
       return problem('No type to save this as', 'Choose one in Settings.');
     case 'not-allowed':
       return problem('Not allowed to save this type', 'Allow it in Marfa from Settings.');
+    case 'highlights-off':
+      return problem('Highlights are turned off', 'Turn them on in Settings.');
     case 'missing-field':
       return problem(
         `Can’t save without ${found.field}`,
@@ -157,7 +199,25 @@ function problemFor(error: unknown): PillView {
   }
 }
 
+const UNSELECTED: Record<Unselected, string> = {
+  none: 'Select text to highlight',
+  blank: 'Select text to highlight',
+  field: 'Can’t highlight text you’re editing',
+  editable: 'Can’t highlight text you’re editing',
+  frame: 'Can’t highlight text in this part of the page',
+  'too-long': 'This selection is too long to highlight',
+};
+
 export function pillFor(result: MenuSaved | 'saving' | { error: unknown }): PillView {
+  if (typeof result === 'object' && 'unselected' in result) {
+    return problem(UNSELECTED[result.unselected]);
+  }
+  if (typeof result === 'object' && 'notHighlighted' in result) {
+    const failed = result.notHighlighted;
+    const why = problemFor(failed === null ? null : new ProblemError(failed));
+    const reason = failed === null || failed.kind === 'not-saved' ? null : `${why.words}.`;
+    return problem('The page is saved, but not the highlight', why.hint ?? reason);
+  }
   switch (result) {
     case 'saving':
       return { saved: false, words: 'Saving…', hint: null, ms: SAVING_MS };
@@ -175,24 +235,42 @@ export function pillFor(result: MenuSaved | 'saving' | { error: unknown }): Pill
 /**
  * Handles a click on one of the menu's items: reads what was clicked while the pointer is still over it, saves it,
  * and draws the pill there. An image, which takes longest, shows Saving… first, and Save Image again for the same
- * image in the same tab does nothing until it is saved. It never throws, since nothing awaits it but Chrome.
+ * image in the same tab does nothing until it is saved, as Highlight does for the tab. It never throws, since
+ * nothing awaits it but Chrome.
  */
 export async function onMenuClick(
   info: ClickInfo,
   tab: ClickTab | undefined,
   deps: MenuClickDeps,
 ): Promise<void> {
-  const click = menuClick(info, tab);
+  await onClick(menuClick(info, tab), deps);
+}
+
+/** Handles ⌃⇧H as Highlight in the menu, for the active tab. */
+export async function onHighlightCommand(
+  tab: ClickTab | undefined,
+  deps: MenuClickDeps,
+): Promise<void> {
+  await onClick(highlightCommand(tab), deps);
+}
+
+function busyKey(click: MenuClick): string | null {
+  if (click.kind === 'image') return `${String(click.tabId)} ${click.address}`;
+  return click.kind === 'highlight' ? `${String(click.tabId)} highlight` : null;
+}
+
+async function onClick(click: MenuClick | null, deps: MenuClickDeps): Promise<void> {
   if (click === null) return;
-  const image = click.kind === 'image' ? `${String(click.tabId)} ${click.address}` : null;
-  if (image !== null) {
-    if (deps.saving.has(image)) return;
-    deps.saving.add(image);
+  const busy = busyKey(click);
+  if (busy !== null) {
+    if (deps.saving.has(busy)) return;
+    deps.saving.add(busy);
   }
   const id = deps.newId();
   try {
     const found = await deps.find(click, id).catch(() => null);
-    if (image !== null) await deps.pill(click, pillFor('saving'), id).catch(() => undefined);
+    if (click.kind === 'image')
+      await deps.pill(click, pillFor('saving'), id).catch(() => undefined);
     let result: MenuSaved | { error: unknown };
     try {
       result = await saveFromMenu(click, found, deps);
@@ -201,6 +279,6 @@ export async function onMenuClick(
     }
     await deps.pill(click, pillFor(result), id).catch(() => undefined);
   } finally {
-    if (image !== null) deps.saving.delete(image);
+    if (busy !== null) deps.saving.delete(busy);
   }
 }

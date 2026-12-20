@@ -166,6 +166,12 @@ describe('the worker’s answers', () => {
     });
     expect(answer).toEqual({ readable: false });
     expect(readPage).toHaveBeenCalledWith(4);
+    await answerer(session(true), { ...deps, readPage })({
+      kind: 'page-values',
+      tabId: 4,
+      article: false,
+    });
+    expect(readPage).toHaveBeenLastCalledWith(4, { article: false });
   });
 
   it('fetches the page’s picture from the tab it is asked about', async () => {

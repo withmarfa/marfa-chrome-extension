@@ -227,7 +227,9 @@ export function answerer(session: WorkerSession, deps: WorkerDeps): Answer {
         return kindsOf(session, marfa, saved, catalog);
       }
       case 'page-values':
-        return deps.readPage(request.tabId);
+        return request.article === false
+          ? deps.readPage(request.tabId, { article: false })
+          : deps.readPage(request.tabId);
       case 'page-picture':
         return pagePicture(request.page, deps.image(request.tabId));
       case 'lookup': {

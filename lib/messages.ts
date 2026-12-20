@@ -44,7 +44,7 @@ export type Request =
   | { kind: 'disconnect' }
   | { kind: 'change-address' }
   | { kind: 'kinds' }
-  | { kind: 'page-values'; tabId: number }
+  | { kind: 'page-values'; tabId: number; article?: false }
   | { kind: 'page-picture'; tabId: number; page: Pick<PageMetadata, 'image' | 'favicon'> }
   | { kind: 'lookup'; tabId: number; page: PageAddress }
   | { kind: 'save-page'; tabId: number; page: PageValues; draft: PageDraft }

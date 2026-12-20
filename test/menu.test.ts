@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Menu, MENU_ID, menuChanged, menuClick, menuItems, type MenuItem } from '../lib/menu';
+import {
+  highlightCommand,
+  Menu,
+  MENU_ID,
+  menuChanged,
+  menuClick,
+  menuItems,
+  type MenuItem,
+} from '../lib/menu';
 import { DEFAULT_HIGHLIGHTS, defaultKind, type Settings } from '../lib/settings';
 import { KINDS, type Kind } from '../lib/sources';
 
@@ -14,11 +22,12 @@ const ids = (items: MenuItem[]) => items.map((item) => item.id);
 const WEB = ['*://*/*'];
 
 describe('the menu’s items', () => {
-  it('holds Save Link, Save Image and Save Page under Marfa for Chrome, in that order', () => {
+  it('holds Highlight, Save Link, Save Image and Save Page under Marfa for Chrome, in that order', () => {
     const items = menuItems(settings());
-    expect(ids(items)).toEqual([MENU_ID, 'save-link', 'save-image', 'save-page']);
+    expect(ids(items)).toEqual([MENU_ID, 'highlight', 'save-link', 'save-image', 'save-page']);
     expect(items.map((item) => item.title)).toEqual([
       'Marfa for Chrome',
+      'Highlight',
       'Save Link',
       'Save Image',
       'Save Page',
@@ -28,7 +37,8 @@ describe('the menu’s items', () => {
   });
 
   it('offers each item only where it fits, and the page wherever the owner clicks on it', () => {
-    const [parent, link, image, page] = menuItems(settings());
+    const [parent, highlight, link, image, page] = menuItems(settings());
+    expect(highlight?.contexts).toEqual(['selection']);
     expect(link?.contexts).toEqual(['link']);
     expect(link?.targetUrlPatterns).toEqual(WEB);
     expect(image?.contexts).toEqual(['image']);
@@ -50,15 +60,29 @@ describe('the menu’s items', () => {
   });
 
   it('loses the item of a kind that is off, and keeps Save Page, which has no switch', () => {
-    expect(ids(menuItems(settings(['link'])))).toEqual([MENU_ID, 'save-image', 'save-page']);
-    expect(ids(menuItems(settings(['image'])))).toEqual([MENU_ID, 'save-link', 'save-page']);
-    expect(ids(menuItems(settings(['link', 'image', 'page'])))).toEqual([MENU_ID, 'save-page']);
+    expect(ids(menuItems(settings(['highlight'])))).toEqual([
+      MENU_ID,
+      'save-link',
+      'save-image',
+      'save-page',
+    ]);
+    expect(ids(menuItems(settings(['link'])))).toEqual([
+      MENU_ID,
+      'highlight',
+      'save-image',
+      'save-page',
+    ]);
+    expect(ids(menuItems(settings(['highlight', 'link', 'image', 'page'])))).toEqual([
+      MENU_ID,
+      'save-page',
+    ]);
   });
 
   it('is rebuilt only for a change to a kind it shows', () => {
     expect(menuChanged(['kind.link'])).toBe(true);
     expect(menuChanged(['kind.image', 'articleText'])).toBe(true);
     expect(menuChanged(['kind.page'])).toBe(true);
+    expect(menuChanged(['kind.highlight'])).toBe(true);
     expect(menuChanged(['articleText', 'highlights', 'kind.article', 'typesUsed'])).toBe(false);
   });
 });
@@ -86,9 +110,16 @@ describe('building the menu', () => {
 
   it('removes what Chrome holds before it creates, so a restart never meets an ID twice', async () => {
     const chrome = api();
-    chrome.held.set('save-link', menuItems(settings())[1] as MenuItem);
+    chrome.held.set('save-link', menuItems(settings())[2] as MenuItem);
     await new Menu(chrome, () => Promise.resolve(settings())).build();
-    expect(chrome.log).toEqual(['removeAll', MENU_ID, 'save-link', 'save-image', 'save-page']);
+    expect(chrome.log).toEqual([
+      'removeAll',
+      MENU_ID,
+      'highlight',
+      'save-link',
+      'save-image',
+      'save-page',
+    ]);
   });
 
   it('runs one build at a time, each from the settings as they are then', async () => {
@@ -96,7 +127,7 @@ describe('building the menu', () => {
     let current = settings();
     const menu = new Menu(chrome, () => Promise.resolve(current));
     const first = menu.build();
-    current = settings(['image']);
+    current = settings(['highlight', 'image']);
     const second = menu.build();
     await Promise.all([first, second]);
     expect([...chrome.held.keys()]).toEqual([MENU_ID, 'save-link', 'save-page']);
@@ -108,7 +139,7 @@ describe('building the menu', () => {
     const menu = new Menu(chrome, () => Promise.resolve(settings()));
     await expect(menu.build()).rejects.toThrow('Chrome refused');
     await menu.build();
-    expect(chrome.held.size).toBe(4);
+    expect(chrome.held.size).toBe(5);
   });
 });
 
@@ -122,6 +153,20 @@ describe('a click on the menu', () => {
         TAB,
       ),
     ).toEqual({ kind: 'page', tabId: 7, frameId: 3, address: 'https://example.com/story#top' });
+  });
+
+  it('highlights the selection on the tab’s page, as ⌃⇧H does in the top frame', () => {
+    expect(
+      menuClick({ menuItemId: 'highlight', frameId: 3, pageUrl: 'https://example.com/story' }, TAB),
+    ).toEqual({ kind: 'highlight', tabId: 7, frameId: 3, address: 'https://example.com/story' });
+    expect(highlightCommand(TAB)).toEqual({
+      kind: 'highlight',
+      tabId: 7,
+      frameId: 0,
+      address: 'https://example.com/story#top',
+    });
+    expect(highlightCommand(undefined)).toBeNull();
+    expect(highlightCommand({ id: 7 })).toBeNull();
   });
 
   it('saves a link with the page it is on and any selected text', () => {

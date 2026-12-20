@@ -16,7 +16,7 @@ export interface TagCount {
 
 const COLLECTION = 'core.collection';
 /** `GET /items` answers at most 500; Find a Collection searches past them. */
-const MOST_LISTED = 500;
+export const MOST_COLLECTIONS = 500;
 const MOST_FOUND = 50;
 
 function collectionOf(item: { id: string; properties: Record<string, unknown> }): Collection {
@@ -29,7 +29,12 @@ export async function listCollections(marfa: Marfa): Promise<Collection[]> {
   const page = await marfa.send((client) =>
     client.GET('/items', {
       params: {
-        query: { type: COLLECTION, sort: 'properties.title', direction: 'asc', limit: MOST_LISTED },
+        query: {
+          type: COLLECTION,
+          sort: 'properties.title',
+          direction: 'asc',
+          limit: MOST_COLLECTIONS,
+        },
       },
     }),
   );

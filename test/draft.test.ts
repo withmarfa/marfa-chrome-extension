@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryArea } from './fakes';
-import { Drafts, newDraft, samePage, type PopupDraft } from '../lib/draft';
+import { Drafts, knownCollection, newDraft, samePage, toSend, type PopupDraft } from '../lib/draft';
+import { MOST_COLLECTIONS } from '../lib/pickers';
 
 const PAGE = 'https://example.com/story?id=4';
 
@@ -133,5 +134,49 @@ describe('drafts per tab', () => {
     const made = { ...DRAFT, newCollection: { id: DRAFT.collection ?? '', title: 'Trips 2027' } };
     await drafts.keep(7, PAGE, made);
     expect(await drafts.load(7, PAGE)).toEqual(made);
+  });
+});
+
+describe('what Save sends', () => {
+  it('sends the draft without the collection made in the picker', () => {
+    expect(toSend(DRAFT)).toEqual({
+      make: null,
+      draft: {
+        id: DRAFT.id,
+        note: 'Read on the train',
+        tier: 'feed',
+        collection: DRAFT.collection,
+        tags: ['trains'],
+        articleText: true,
+      },
+    });
+  });
+
+  it('makes the new collection first when it is the one chosen', () => {
+    const made = { id: 'c-new', title: 'Trips 2027' };
+    expect(toSend({ ...DRAFT, collection: 'c-new', newCollection: made }).make).toEqual(made);
+    expect(toSend({ ...DRAFT, newCollection: made }).make).toBeNull();
+  });
+});
+
+describe('the chosen collection', () => {
+  const LISTED = [{ id: 'c1', title: 'Trips 2027' }];
+
+  it('stays when Marfa lists it, or when it was made in the picker', () => {
+    expect(knownCollection({ ...DRAFT, collection: 'c1' }, LISTED).collection).toBe('c1');
+    const made = { ...DRAFT, collection: 'c-new', newCollection: { id: 'c-new', title: 'New' } };
+    expect(knownCollection(made, LISTED).collection).toBe('c-new');
+  });
+
+  it('is dropped when Marfa no longer has it', () => {
+    expect(knownCollection({ ...DRAFT, collection: 'c-gone' }, LISTED).collection).toBeNull();
+  });
+
+  it('stays when the list may be cut short', () => {
+    const many = Array.from({ length: MOST_COLLECTIONS }, (_, at) => ({
+      id: `c${String(at + 10)}`,
+      title: null,
+    }));
+    expect(knownCollection({ ...DRAFT, collection: 'c-far' }, many).collection).toBe('c-far');
   });
 });

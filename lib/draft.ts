@@ -1,4 +1,4 @@
-import type { Collection } from './pickers';
+import { MOST_COLLECTIONS, type Collection } from './pickers';
 import type { PageDraft } from './save';
 import { cleanTags, type KindSettings, type Tier } from './settings';
 import type { Area } from './session';
@@ -35,6 +35,24 @@ export function newDraft({ id, page, articleText, hasArticle }: DraftDefaults): 
     articleText: articleText && hasArticle,
     newCollection: null,
   };
+}
+
+/** What Save sends: the collection to make first, when the draft chose one made in the picker, and the draft. */
+export function toSend(popup: PopupDraft): { make: Collection | null; draft: PageDraft } {
+  const { newCollection, ...draft } = popup;
+  return {
+    make: newCollection !== null && newCollection.id === draft.collection ? newCollection : null,
+    draft,
+  };
+}
+
+/** Drops a chosen collection Marfa no longer has, which it would refuse at Save. */
+export function knownCollection(draft: PopupDraft, listed: Collection[]): PopupDraft {
+  const id = draft.collection;
+  if (id === null || id === draft.newCollection?.id || listed.length >= MOST_COLLECTIONS) {
+    return draft;
+  }
+  return listed.some((each) => each.id === id) ? draft : { ...draft, collection: null };
 }
 
 const TIERS: readonly Tier[] = ['library', 'feed'];

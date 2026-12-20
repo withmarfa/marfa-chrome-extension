@@ -60,7 +60,8 @@ describe('painting a page’s highlights', () => {
     ]);
     expect(painted('yellow')).toEqual(['not the trains']);
     expect(painted('blue')).toEqual(['its own drivers']);
-    expect(painter.missing).toBe(false);
+    expect(painter.lost).toBe(false);
+    expect(painter.unpainted).toBe(0);
   });
 
   it('keeps a highlight it can’t find, unpainted, and says so', () => {
@@ -68,13 +69,11 @@ describe('painting a page’s highlights', () => {
     expect(painted('yellow')).toEqual([]);
     expect(painter.highlights).toHaveLength(1);
     expect(painter.unpainted).toBe(1);
-    expect(painter.missing).toBe(true);
   });
 
   it('never paints a highlight with no quote, and never looks for it again', () => {
     painter.show([highlight('1', 'x', { anchor: null })]);
     expect(painter.unpainted).toBe(0);
-    expect(painter.missing).toBe(false);
   });
 
   it('finds a highlight the page adds later', () => {
@@ -88,10 +87,10 @@ describe('painting a page’s highlights', () => {
   it('paints again when the page renders its text anew', () => {
     painter.show([highlight('1', 'its own drivers')]);
     document.body.innerHTML = ARTICLE;
-    expect(painter.missing).toBe(true);
+    expect(painter.lost).toBe(true);
     painter.repaint();
     expect(painted('yellow')).toEqual(['its own drivers']);
-    expect(painter.missing).toBe(false);
+    expect(painter.lost).toBe(false);
   });
 
   it('puts back its registry entry when the page takes it out', () => {
@@ -168,7 +167,7 @@ describe('finding the highlight clicked', () => {
       highlight('1', 'its own tracks, its own drivers'),
       highlight('2', 'its own drivers'),
     ]);
-    atPoint = [clicked.rangeOf('1')!, clicked.rangeOf('2')!];
+    atPoint = ['1', '2'].map((id) => clicked.rangeOf(id) ?? new Range());
     expect(clicked.at(10, 10)?.id).toBe('2');
     atPoint = [new Range()];
     expect(clicked.at(10, 10)).toBeNull();
@@ -187,7 +186,8 @@ describe('finding the highlight clicked', () => {
     clicked.show([highlight('1', 'its own drivers'), highlight('2', 'not the trains')]);
     const rect = { left: 0, right: 100, top: 0, bottom: 20 } as DOMRect;
     for (const id of ['1', '2']) {
-      clicked.rangeOf(id)!.getClientRects = () => [rect] as unknown as DOMRectList;
+      const range = clicked.rangeOf(id);
+      if (range !== null) range.getClientRects = () => [rect] as unknown as DOMRectList;
     }
     expect(clicked.at(10, 10)?.id).toBe('1');
     expect(clicked.at(200, 10)).toBeNull();

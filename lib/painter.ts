@@ -66,11 +66,10 @@ export class Painter {
     );
   }
 
-  /** Whether the page lost highlights or changed under painted ones: a pass over its text may find them. */
-  get missing(): boolean {
+  /** Whether the page changed under a painted highlight, as a page that renders its text anew does. */
+  get lost(): boolean {
     for (const each of this.painted.values()) {
-      if (each.highlight.anchor === null) continue;
-      if (each.range === null || !this.holds(each)) return true;
+      if (each.range !== null && !this.holds(each)) return true;
     }
     return false;
   }
@@ -110,7 +109,7 @@ export class Painter {
     if (range !== null && this.visible) this.paint(entry, range);
   }
 
-  update(id: string, change: Partial<Pick<Highlight, 'color' | 'note' | 'version'>>): void {
+  update(id: string, change: Partial<Omit<Highlight, 'id'>>): void {
     const entry = this.painted.get(id);
     if (entry === undefined) return;
     const { range } = entry;

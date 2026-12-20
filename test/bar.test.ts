@@ -37,6 +37,12 @@ function page(html: string): Document {
   return document;
 }
 
+function textIn(doc: Document, selector: string): Node {
+  const text = doc.querySelector(selector)?.firstChild;
+  if (!text) throw new Error(`No text in ${selector}`);
+  return text;
+}
+
 function select(doc: Document, node: Node, start: number, end: number): void {
   const range = doc.createRange();
   range.setStart(node, start);
@@ -49,21 +55,22 @@ function select(doc: Document, node: Node, start: number, end: number): void {
 describe('what kind of selection it is', () => {
   it('reads text selected in the page', () => {
     const doc = page('<p>Each country runs its own tracks.</p>');
-    select(doc, doc.querySelector('p')!.firstChild!, 0, 12);
+    select(doc, textIn(doc, 'p'), 0, 12);
     expect(selectionKind(doc)).toBe('text');
   });
 
   it('reads nothing when the selection is collapsed or only whitespace', () => {
     const doc = page('<p>Each   country</p>');
-    select(doc, doc.querySelector('p')!.firstChild!, 3, 3);
+    select(doc, textIn(doc, 'p'), 3, 3);
     expect(selectionKind(doc)).toBe('none');
-    select(doc, doc.querySelector('p')!.firstChild!, 4, 7);
+    select(doc, textIn(doc, 'p'), 4, 7);
     expect(selectionKind(doc)).toBe('none');
   });
 
   it('reads a selection in a field as editable', () => {
     const doc = page('<input value="Each country"><p>Text</p>');
-    const input = doc.querySelector('input')!;
+    const input = doc.querySelector('input');
+    if (input === null) throw new Error('No input');
     input.focus();
     input.setSelectionRange(0, 4);
     expect(selectionKind(doc)).toBe('editable');
@@ -71,13 +78,13 @@ describe('what kind of selection it is', () => {
 
   it('reads a selection in editable text as editable', () => {
     const doc = page('<div contenteditable="true"><p>Each country</p></div>');
-    select(doc, doc.querySelector('p')!.firstChild!, 0, 4);
+    select(doc, textIn(doc, 'p'), 0, 4);
     expect(selectionKind(doc)).toBe('editable');
   });
 
   it('reads a page in design mode as editable', () => {
     const doc = page('<p>Each country</p>');
-    select(doc, doc.querySelector('p')!.firstChild!, 0, 4);
+    select(doc, textIn(doc, 'p'), 0, 4);
     doc.designMode = 'on';
     try {
       expect(selectionKind(doc)).toBe('editable');

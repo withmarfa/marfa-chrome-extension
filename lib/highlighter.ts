@@ -1,0 +1,629 @@
+import { MOST_QUOTE, PageText } from './anchor';
+import { placeCard, selectionKind, showsBar, type Box, type Size } from './bar';
+import { PAINT_BUDGET, RetryBudget } from './budget';
+import { paintRules } from './highlight-colors';
+import type { Highlight } from './highlights';
+import { Later } from './later';
+import { AskError, type Answers, type HighlightChange, type Request } from './messages';
+import { OnPage, type Said } from './on-page';
+import { Painter, type PainterDeps } from './painter';
+import type { Color, HighlightOptions } from './settings';
+
+/** What the highlighter reads of Settings. */
+export interface OnPageSettings {
+  highlights: HighlightOptions;
+  highlightKind: boolean;
+}
+
+export interface HighlighterDeps {
+  doc: Document;
+  ask: <R extends Request>(request: R) => Promise<Answers[R['kind']]>;
+  settings: () => Promise<OnPageSettings>;
+  newId: () => string;
+  painter: Omit<PainterDeps, 'root'>;
+  now: () => number;
+  /** Whether the extension that injected the script is still there: an update or removal leaves it orphaned. */
+  alive: () => boolean;
+}
+
+/** A pause in changes to the page before it is read again, and the longest a stream of changes can put it off. */
+const SETTLE_MS = 250;
+const MOST_SETTLE_MS = 1_000;
+/** How long the page's highlights stay fresh while the tab is hidden. */
+const FRESH_MS = 30_000;
+const NOTE_MS = 600;
+
+/** What the bar or the card says when a write fails, and whether trying again could help. */
+export function wordsForFailure(error: unknown): { words: string; retry: boolean } {
+  if (error instanceof AskError) {
+    if (error.signedOut) {
+      return { words: 'Sign in to your Marfa again from the toolbar button.', retry: false };
+    }
+    switch (error.problem?.kind) {
+      case 'unreachable':
+        return { words: 'Can’t connect to your Marfa.', retry: true };
+      case 'gone':
+        return { words: 'This highlight is no longer in your Marfa.', retry: false };
+      case 'conflict':
+        return { words: 'This highlight kept changing in your Marfa.', retry: true };
+      case 'highlights-off':
+        return { words: 'Highlights are turned off in Settings.', retry: false };
+      case 'not-allowed':
+        return {
+          words: 'Marfa for Chrome isn’t allowed to save highlights yet. Allow it in Settings.',
+          retry: false,
+        };
+      default:
+        break;
+    }
+  }
+  return { words: 'Your Marfa didn’t save this.', retry: true };
+}
+
+/** Whether Marfa's answer shows a change made elsewhere since the version the page knew. */
+export function changedElsewhere(known: number, answered: number): boolean {
+  return answered > known + 1;
+}
+
+function boxOf(rect: DOMRect | undefined): Box | null {
+  return rect === undefined
+    ? null
+    : { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+}
+
+const INTERACTIVE =
+  'a[href], button, input, textarea, select, label, summary, [contenteditable], [role="button"]';
+
+/**
+ * Paints the saved page's highlights, offers the bar on a selection and the card on a click. It writes only through
+ * the worker, and only from the owner's own presses, read from trusted events.
+ */
+export class Highlighter {
+  private readonly ui: OnPage;
+  private readonly painter: Painter;
+  private readonly budget: RetryBudget;
+  private readonly sheet: CSSStyleSheet;
+  private settings: OnPageSettings | null = null;
+  private saved = false;
+  private address = '';
+  private generation = 0;
+  private loadedAt = 0;
+  private observer: MutationObserver | null = null;
+  private settle: { timer: number; since: number } | null = null;
+  private frame: number | null = null;
+  private selectionAt: Range | null = null;
+  private readonly writes = new Map<string, Promise<void>>();
+  private notes: { id: string; later: Later<string> } | null = null;
+  private readonly undo: (() => void)[] = [];
+
+  constructor(private readonly deps: HighlighterDeps) {
+    this.ui = new OnPage(deps.doc);
+    this.painter = new Painter({ ...deps.painter, root: () => deps.doc.body });
+    this.budget = new RetryBudget({ ...PAINT_BUDGET, now: deps.now });
+    this.sheet = new CSSStyleSheet();
+    this.sheet.replaceSync(paintRules());
+  }
+
+  async start(): Promise<void> {
+    this.listen();
+    await this.applySettings();
+  }
+
+  /** Reads the page's highlights again, as after a save, a move to the Bin or a restore. */
+  refresh(): void {
+    void this.load();
+  }
+
+  /** The tab's address changed: a page that navigates in place gets its own highlights. */
+  navigated(): void {
+    if (this.pageAddress() === this.address) return;
+    this.reset();
+    void this.whenShown(() => this.load());
+  }
+
+  /** Settings changed in any window. */
+  settingsChanged(): void {
+    void this.applySettings();
+  }
+
+  /** Takes everything the highlighter put on the page off it, and stops listening. */
+  stop(): void {
+    this.generation++;
+    if (this.frame !== null) cancelAnimationFrame(this.frame);
+    if (this.settle !== null) clearTimeout(this.settle.timer);
+    this.reset();
+    this.observer?.disconnect();
+    for (const undo of this.undo.splice(0)) undo();
+    this.ui.remove();
+    this.unstyle();
+  }
+
+  private async applySettings(): Promise<void> {
+    const settings = await this.deps.settings();
+    const first = this.settings === null;
+    this.settings = settings;
+    this.painter.setVisible(settings.highlights.showOnPages);
+    if (!showsBar(this.barConditions()) && this.ui.barChoosing) this.ui.hideBar();
+    if (!settings.highlights.showOnPages) this.ui.closeCard();
+    this.afterPaint();
+    if (first) await this.whenShown(() => this.load());
+  }
+
+  private pageAddress(): string {
+    return this.deps.doc.location.href.split('#')[0] ?? '';
+  }
+
+  private async whenShown(run: () => Promise<void>): Promise<void> {
+    const doc = this.deps.doc as Document & { prerendering?: boolean };
+    if (doc.prerendering === true) {
+      doc.addEventListener('prerenderingchange', () => void this.whenShown(run), { once: true });
+      return;
+    }
+    if (doc.visibilityState === 'visible') await run();
+    else this.loadedAt = 0;
+  }
+
+  private async load(): Promise<void> {
+    if (!this.deps.alive()) {
+      this.stop();
+      return;
+    }
+    const generation = ++this.generation;
+    const address = this.pageAddress();
+    let answer: Answers['page-highlights'];
+    try {
+      answer = await this.deps.ask({ kind: 'page-highlights' });
+    } catch {
+      return;
+    }
+    if (generation !== this.generation) return;
+    this.address = address;
+    this.loadedAt = this.deps.now();
+    this.saved = answer.saved;
+    this.budget.reset();
+    this.painter.show(answer.saved ? answer.highlights : []);
+    if (!answer.saved) {
+      this.ui.closeCard();
+      if (this.ui.barChoosing) this.ui.hideBar();
+    }
+    this.afterPaint();
+  }
+
+  private reset(): void {
+    this.saved = false;
+    this.address = '';
+    this.painter.clear();
+    this.ui.hideBar();
+    this.closeCard();
+    this.afterPaint();
+  }
+
+  /** Keeps the style sheet, the observer and the marks as what is painted needs. */
+  private afterPaint(): void {
+    const painting =
+      this.painter.highlights.length > 0 && this.settings?.highlights.showOnPages === true;
+    if (painting) this.style();
+    else this.unstyle();
+    if (painting && this.observer === null) {
+      this.observer = new MutationObserver((records) => {
+        this.changed(records);
+      });
+      this.observer.observe(this.deps.doc.documentElement, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+      });
+    } else if (!painting && this.observer !== null) {
+      this.observer.disconnect();
+      this.observer = null;
+    }
+    this.schedule();
+  }
+
+  private style(): void {
+    const doc = this.deps.doc;
+    if (!doc.adoptedStyleSheets.includes(this.sheet)) {
+      doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, this.sheet];
+    }
+  }
+
+  private unstyle(): void {
+    const doc = this.deps.doc;
+    if (doc.adoptedStyleSheets.includes(this.sheet)) {
+      doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((sheet) => sheet !== this.sheet);
+    }
+  }
+
+  private changed(records: MutationRecord[]): void {
+    const host = this.deps.doc.documentElement;
+    const own = (node: Node) => node.parentNode === host && node.nodeName === 'MARFA-FOR-CHROME';
+    const theirs = records.some(
+      (record) =>
+        record.type !== 'childList' || ![...record.addedNodes, ...record.removedNodes].every(own),
+    );
+    if (!theirs) return;
+    const now = this.deps.now();
+    if (this.settle !== null) {
+      clearTimeout(this.settle.timer);
+      if (now - this.settle.since >= MOST_SETTLE_MS) {
+        this.settled();
+        return;
+      }
+    }
+    const since = this.settle?.since ?? now;
+    this.settle = {
+      since,
+      timer: window.setTimeout(() => {
+        this.settled();
+      }, SETTLE_MS),
+    };
+  }
+
+  private settled(): void {
+    this.settle = null;
+    const lost = this.painter.lost;
+    // A highlight the page changed under is always looked for; one never found, only while the budget lasts.
+    if (lost || (this.painter.unpainted > 0 && this.budget.searching)) {
+      if (!this.budget.take()) {
+        const timer = window.setTimeout(() => {
+          this.settled();
+        }, PAINT_BUDGET.everyMs);
+        this.settle = { since: this.deps.now(), timer };
+        return;
+      }
+      if (this.painter.repaint() === 0) this.budget.foundNothing();
+    }
+    this.afterPaint();
+  }
+
+  /** Places the bar, the card and the marks on the next frame, reading the layout once. */
+  private schedule(): void {
+    if (this.frame !== null) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = null;
+      this.place();
+    });
+  }
+
+  private place(): void {
+    const height = innerHeight;
+    const marks = this.painter.noted().flatMap(({ highlight, range }) => {
+      const rects = range.getClientRects();
+      const last = rects[rects.length - 1];
+      if (last === undefined || last.bottom < 0 || last.top > height) return [];
+      return [
+        {
+          id: highlight.id,
+          color: highlight.color,
+          left: last.right + 3,
+          top: last.bottom - last.height / 2 - 8,
+        },
+      ];
+    });
+    this.ui.setMarks(marks, (id, mark) => {
+      this.openCard(id, mark, mark.left + mark.width / 2, false);
+    });
+    if (this.selectionAt !== null && this.ui.barShown) {
+      const rects = this.selectionAt.getClientRects();
+      const first = boxOf(rects[0]);
+      const last = boxOf(rects[rects.length - 1]);
+      if (first !== null && last !== null) this.ui.moveBar(first, last);
+    }
+    this.ui.reposition();
+  }
+
+  private barConditions(selection: ReturnType<typeof selectionKind> = 'text') {
+    return {
+      saved: this.saved,
+      showBarOnSelection: this.settings?.highlights.showBarOnSelection === true,
+      highlightKind: this.settings?.highlightKind === true,
+      selection,
+    };
+  }
+
+  private listen(): void {
+    const doc = this.deps.doc;
+    const on = <K extends keyof WindowEventMap>(
+      type: K,
+      handle: (event: WindowEventMap[K]) => void,
+      options: AddEventListenerOptions = { capture: true, passive: true },
+    ) => {
+      const listener = (event: WindowEventMap[K]) => {
+        if (!event.isTrusted) return;
+        if (!this.deps.alive()) {
+          this.stop();
+          return;
+        }
+        handle(event);
+      };
+      window.addEventListener(type, listener, options);
+      this.undo.push(() => {
+        window.removeEventListener(type, listener, options);
+      });
+    };
+    on('mouseup', (event) => {
+      if (event.button !== 0 || this.ui.holds(event)) return;
+      setTimeout(() => {
+        this.offerBar();
+      }, 0);
+    });
+    on('keyup', (event) => {
+      if (this.ui.holds(event)) return;
+      if (event.key === 'Escape') return;
+      if (event.shiftKey || event.key === 'a' || event.key === 'Shift') this.offerBar();
+    });
+    on('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      if (this.ui.cardOpen !== null) this.closeCard();
+      else if (this.ui.barShown) this.hideBar();
+    });
+    on('pointerdown', (event) => {
+      if (this.ui.holds(event)) return;
+      if (this.ui.cardOpen !== null) this.closeCard();
+      if (this.ui.barChoosing) this.hideBar();
+    });
+    on('click', (event) => {
+      this.clicked(event);
+    });
+    on('scroll', () => {
+      this.schedule();
+    });
+    on('resize', () => {
+      this.schedule();
+    });
+    const selectionChanged = () => {
+      if (this.ui.barChoosing && doc.getSelection()?.isCollapsed !== false) this.hideBar();
+    };
+    doc.addEventListener('selectionchange', selectionChanged, { passive: true });
+    const visibility = () => {
+      if (doc.visibilityState === 'visible' && this.deps.now() - this.loadedAt > FRESH_MS) {
+        void this.load();
+      }
+    };
+    doc.addEventListener('visibilitychange', visibility, { passive: true });
+    this.undo.push(() => {
+      doc.removeEventListener('selectionchange', selectionChanged);
+      doc.removeEventListener('visibilitychange', visibility);
+    });
+  }
+
+  private hideBar(): void {
+    this.selectionAt = null;
+    this.ui.hideBar();
+  }
+
+  private offerBar(): void {
+    const doc = this.deps.doc;
+    if (!showsBar(this.barConditions(selectionKind(doc)))) return;
+    const selection = doc.getSelection();
+    if (selection === null || selection.rangeCount === 0) return;
+    const range = selection.getRangeAt(0);
+    const rects = Array.from(range.getClientRects()).filter(
+      (rect) => rect.width > 0 || rect.height > 0,
+    );
+    const first = boxOf(rects[0]);
+    const last = boxOf(rects[rects.length - 1]);
+    if (first === null || last === null) return;
+    this.selectionAt = range.cloneRange();
+    this.ui.showBar(first, last, {
+      color: (color) => void this.highlight(color, false),
+      note: () => void this.highlight(this.settings?.highlights.defaultColor ?? 'yellow', true),
+    });
+  }
+
+  /** Makes a highlight of the selection: painted now, saved by the worker, which reads the selection's Markdown. */
+  private async highlight(color: Color, withNote: boolean): Promise<void> {
+    const doc = this.deps.doc;
+    const selection = doc.getSelection();
+    const range = selection !== null && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
+    if (range === null || range.collapsed) {
+      this.hideBar();
+      return;
+    }
+    const text = PageText.of(doc.body);
+    const quote = text.describe(range);
+    if (quote === null) {
+      this.hideBar();
+      return;
+    }
+    if (quote.exact.length > MOST_QUOTE) {
+      this.ui.showBarProblem('This selection is too long to highlight.');
+      return;
+    }
+    const id = this.deps.newId();
+    const made: Highlight = {
+      id,
+      version: 0,
+      text: quote.exact,
+      note: '',
+      color,
+      anchor: {
+        exact: quote.exact,
+        prefix: quote.prefix,
+        suffix: quote.suffix,
+        start: quote.start,
+      },
+      createdAt: new Date(this.deps.now()).toISOString(),
+    };
+    this.painter.add(made, text.range(quote.start, quote.end));
+    this.afterPaint();
+    let answered: Highlight;
+    try {
+      answered = await this.deps.ask({
+        kind: 'add-highlight',
+        highlight: { id, quote, text: quote.exact, color },
+      });
+    } catch (error) {
+      this.painter.remove(id);
+      this.afterPaint();
+      this.ui.showBarProblem(wordsForFailure(error).words);
+      return;
+    }
+    this.painter.update(id, answered);
+    this.afterPaint();
+    doc.getSelection()?.removeAllRanges();
+    this.selectionAt = null;
+    if (withNote) {
+      this.ui.hideBar();
+      const painted = this.painter.rangeOf(id);
+      const rects = painted === null ? [] : Array.from(painted.getClientRects());
+      const last = rects[rects.length - 1];
+      if (last !== undefined) this.openCard(id, last, last.right, true);
+    } else {
+      this.ui.showSaved();
+    }
+  }
+
+  private clicked(event: MouseEvent): void {
+    if (event.button !== 0 || this.ui.holds(event)) return;
+    if (this.painter.highlights.length === 0) return;
+    if (this.deps.doc.getSelection()?.isCollapsed === false) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest(INTERACTIVE) != null) return;
+    const found = this.painter.at(event.clientX, event.clientY);
+    if (found === null) return;
+    const range = this.painter.rangeOf(found.id);
+    const rects = range === null ? [] : Array.from(range.getClientRects());
+    const line =
+      rects.find((rect) => event.clientY >= rect.top && event.clientY <= rect.bottom) ?? rects[0];
+    if (line === undefined) return;
+    this.openCard(found.id, line, event.clientX, false);
+  }
+
+  private openCard(id: string, line: DOMRect, x: number, focusNote: boolean): void {
+    const highlight = this.painter.get(id);
+    const range = this.painter.rangeOf(id);
+    if (highlight === undefined || range === null) return;
+    this.closeCard();
+    this.hideBar();
+    const startedAt = range.getBoundingClientRect();
+    const opened = { left: line.left, top: line.top, width: line.width, height: line.height };
+    // The card keeps its place against the highlight as the page scrolls under it.
+    const place = (size: Size) => {
+      const now = this.painter.rangeOf(id)?.getBoundingClientRect() ?? startedAt;
+      const moved = {
+        ...opened,
+        left: opened.left + now.left - startedAt.left,
+        top: opened.top + now.top - startedAt.top,
+      };
+      return placeCardAt(moved, x + now.left - startedAt.left, size);
+    };
+    this.notes = {
+      id,
+      later: new Later<string>(
+        (note) => this.change(id, { field: 'note', note }),
+        NOTE_MS,
+        () => undefined,
+      ),
+    };
+    this.ui.openCard(
+      id,
+      { color: highlight.color, note: highlight.note },
+      place,
+      {
+        color: (color) => void this.change(id, { field: 'color', color }),
+        note: (note) => {
+          this.notes?.later.set(note);
+        },
+        delete: () => void this.remove(id),
+      },
+      focusNote,
+    );
+  }
+
+  private closeCard(): void {
+    void this.notes?.later.flush();
+    this.notes = null;
+    this.ui.closeCard();
+  }
+
+  /** One write at a time for each highlight, in the order they were made. */
+  private inTurn(id: string, write: () => Promise<void>): Promise<void> {
+    const turn = (this.writes.get(id) ?? Promise.resolve()).then(write);
+    this.writes.set(
+      id,
+      turn.catch(() => undefined),
+    );
+    return turn;
+  }
+
+  private change(id: string, change: HighlightChange): Promise<void> {
+    const before = this.painter.get(id);
+    if (before === undefined) return Promise.resolve();
+    if (change.field === 'color') {
+      this.painter.update(id, { color: change.color });
+      this.ui.setColor(change.color);
+      this.afterPaint();
+    }
+    return this.inTurn(id, async () => {
+      const known = this.painter.get(id)?.version ?? before.version;
+      try {
+        const edited = await this.deps.ask({ kind: 'change-highlight', id, change });
+        this.painter.update(id, {
+          version: edited.version,
+          ...(change.field === 'color' ? { color: change.color } : { note: change.note }),
+        });
+        this.sayIn(id, null);
+        if (changedElsewhere(known, edited.version)) await this.catchUp(id);
+      } catch (error) {
+        this.failed(id, error, () => void this.change(id, change));
+        if (change.field === 'color') {
+          this.painter.update(id, { color: before.color });
+          if (this.ui.cardOpen === id) this.ui.setColor(before.color);
+        }
+      }
+      this.afterPaint();
+    });
+  }
+
+  /** Takes what changed elsewhere into the page and the card. */
+  private async catchUp(id: string): Promise<void> {
+    const answer = await this.deps.ask({ kind: 'page-highlights' }).catch(() => null);
+    const fresh =
+      answer?.saved === true ? answer.highlights.find((each) => each.id === id) : undefined;
+    if (fresh === undefined) return;
+    this.painter.update(id, { version: fresh.version, color: fresh.color, note: fresh.note });
+    if (this.ui.cardOpen === id) {
+      this.ui.setColor(fresh.color);
+      if (this.notes?.later.pending !== true) this.ui.setNote(fresh.note);
+      this.ui.say({ words: 'Updated with a change made elsewhere.' });
+    }
+  }
+
+  private remove(id: string): Promise<void> {
+    // A note still to be written goes with the highlight.
+    if (this.notes?.id === id) this.notes = null;
+    return this.inTurn(id, async () => {
+      try {
+        await this.deps.ask({ kind: 'delete-highlight', id });
+      } catch (error) {
+        this.failed(id, error, () => void this.remove(id));
+        return;
+      }
+      this.painter.remove(id);
+      if (this.ui.cardOpen === id) {
+        this.notes = null;
+        this.ui.closeCard();
+      }
+      this.afterPaint();
+    });
+  }
+
+  private failed(id: string, error: unknown, retry: () => void): void {
+    const { words, retry: again } = wordsForFailure(error);
+    if (error instanceof AskError && error.problem?.kind === 'gone') {
+      this.painter.remove(id);
+      this.afterPaint();
+    }
+    this.sayIn(id, again ? { words, retry } : { words });
+  }
+
+  private sayIn(id: string, said: Said | null): void {
+    if (this.ui.cardOpen === id) this.ui.say(said);
+  }
+}
+
+function placeCardAt(line: Box, x: number, size: Size): { left: number; top: number } {
+  const view = { width: document.documentElement.clientWidth || innerWidth, height: innerHeight };
+  return placeCard(line, x, size, view);
+}

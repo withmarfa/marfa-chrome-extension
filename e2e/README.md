@@ -3,9 +3,13 @@
 `connect.ts` loads the built extension in Playwright's Chromium, headless, and connects it to a real Marfa. It checks:
 
 - the problems the Connect page names: an empty or unreadable address, a server that isn't a Marfa, an address that doesn't answer, refused access, and a closed approval window;
+- an `http` address that redirects, which asks for the `https` address instead;
 - connecting and approving on Marfa's own page, then staying signed in after Chrome restarts;
-- one refresh shared by three pages that need a token at the same moment, and a lapsed sign-in once Marfa ends the token chain;
-- Sign In Again, asking Marfa for one more type, and Disconnect.
+- that a content script can't read the tokens in `chrome.storage.local`;
+- one refresh shared by three pages that need a token at the same moment;
+- a 429 and an HTML 403 from the token endpoint, which keep the sign-in, and Marfa's own `invalid_grant`, after a reused refresh token and after the approval is revoked, which lapses it;
+- Sign In Again, closing its window, and signing in again with the same client;
+- asking Marfa for one more type, Disconnect, and Change Address.
 
 It doesn't run in CI, because it needs a Marfa to sign in to.
 
@@ -28,9 +32,10 @@ Use a throwaway Marfa, never one that holds data you keep. The test connects, ap
 
 The Marfa must be reachable over `https` from this computer, and its owner must sign in with a password.
 
+- `MARFA_E2E_ADMIN_KEY=<key>`, a key with `grants.manage`, also checks that Marfa lists one Marfa for Chrome after Sign In Again is closed and signed in again. Start with no Marfa for Chrome approved (`marfa apps list`).
 - `MARFA_E2E_SCREENSHOTS=<folder>` saves screenshots of the Connect, Connected, Sign In Again and Settings pages there.
 - `MARFA_E2E_HEADED=1` shows the browser.
 
 ## What it can't check
 
-Chrome's own prompt for host access can't be answered from a test. The copy of the extension under test is granted the Marfa's address and `http://127.0.0.1` at install instead, so `chrome.permissions.request` resolves at once, as it does after the owner chooses Allow. Refused access is checked by making the page's `chrome.permissions.request` answer `false`. The request for access to all sites is checked only as far as Settings showing it once Chrome has granted it.
+Chrome's own prompt for host access can't be answered from a test. The copy of the extension under test is granted the Marfa's address and `http://127.0.0.1` at install instead, so `chrome.permissions.request` resolves at once, as it does after the owner chooses Allow. Refused access is checked by making the page's `chrome.permissions.request` answer `false`. The request for access to all sites is checked only as far as Settings showing it once Chrome has granted it. For the same reason, an `http` address that redirects is checked only as far as the Connect page asking for the `https` address; the unit tests cover the rest.

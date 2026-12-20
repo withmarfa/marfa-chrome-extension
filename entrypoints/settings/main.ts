@@ -8,14 +8,15 @@ import { wordsFor } from '../../lib/problems';
 import type { Status } from '../../lib/session';
 import { disconnectedNote, initialOf } from '../../lib/account';
 
-const signed = find(document, '[data-account]', HTMLElement);
-const signedRows = document.querySelectorAll<HTMLElement>('[data-signed]');
+const signed = find(document, '[data-signed]', HTMLElement);
+const addressRow = find(document, '[data-address-row]', HTMLElement);
 const unsigned = find(document, '[data-unsigned]', HTMLElement);
 const note = find(document, '[data-note]', HTMLElement);
 const button = (action: string) => find(document, `[data-action="${action}"]`, HTMLButtonElement);
 
 function render(status: Status): void {
-  for (const row of signedRows) row.hidden = status.state === 'none';
+  signed.hidden = status.state === 'none';
+  addressRow.hidden = status.state === 'none';
   unsigned.hidden = status.state !== 'none';
   if (status.state === 'none') return;
   const host = shownAddress(status.origin);

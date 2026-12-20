@@ -167,6 +167,25 @@ describe('the worker’s answers', () => {
     expect(answer).toEqual({ readable: false });
     expect(readPage).toHaveBeenCalledWith(4);
   });
+
+  it('fetches the page’s picture from the tab it is asked about', async () => {
+    const fetch = vi.fn(() =>
+      Promise.resolve(new Response('png', { headers: { 'Content-Type': 'image/png' } })),
+    );
+    const image = vi.fn(() => ({
+      fetch,
+      inPage: vi.fn(),
+      hasAccess: vi.fn(),
+    }));
+    const answer = await answerer(session(true), { ...deps, image })({
+      kind: 'page-picture',
+      tabId: 4,
+      page: { image: 'https://example.com/cover.png', favicon: null },
+    });
+    expect(answer).toEqual({ base64: btoa('png'), type: 'image/png' });
+    expect(image).toHaveBeenCalledWith(4);
+    expect(fetch).toHaveBeenCalledWith('https://example.com/cover.png');
+  });
 });
 
 const ID = '019b2f00-0000-7000-8000-000000000001';

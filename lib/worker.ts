@@ -6,6 +6,7 @@ import { marfaOver, type Marfa } from './marfa';
 import { kindsView } from './mapping';
 import type { Answers, Lookup, Request } from './messages';
 import type { PageRead } from './page-read';
+import { pagePicture } from './picture';
 import {
   findCollections,
   knownCollections,
@@ -121,6 +122,8 @@ export function answerer(session: WorkerSession, deps: WorkerDeps) {
       }
       case 'page-values':
         return deps.readPage(request.tabId);
+      case 'page-picture':
+        return pagePicture(request.page, deps.image(request.tabId));
       case 'lookup': {
         const marfa = await marfaOf(session);
         const context = await contextOf(marfa, deps);

@@ -3,7 +3,8 @@ import type { EditRequest, Edited } from './edit';
 import type { PageAddress } from './lookup';
 import type { KindView } from './mapping';
 import type { PageRead } from './page-read';
-import type { PageValues } from './page-values';
+import type { PageMetadata, PageValues } from './page-values';
+import type { Picture } from './picture';
 import type { Collection, TagCount } from './pickers';
 import type { Problem } from './problems';
 import type {
@@ -33,6 +34,7 @@ export type Request =
   | { kind: 'change-address' }
   | { kind: 'kinds' }
   | { kind: 'page-values'; tabId: number }
+  | { kind: 'page-picture'; tabId: number; page: Pick<PageMetadata, 'image' | 'favicon'> }
   | { kind: 'lookup'; tabId: number; page: PageAddress }
   | { kind: 'save-page'; tabId: number; page: PageValues; draft: PageDraft }
   | { kind: 'edit-page'; edit: EditRequest }
@@ -53,6 +55,7 @@ export interface Answers {
   'change-address': { confirmed: boolean };
   kinds: Record<Kind, KindView>;
   'page-values': PageRead;
+  'page-picture': Picture | null;
   lookup: Lookup;
   'save-page': PageSaved;
   'edit-page': Edited;

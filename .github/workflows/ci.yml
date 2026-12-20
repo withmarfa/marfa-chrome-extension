@@ -68,6 +68,7 @@ jobs:
         run: |
           scripts/ci-changes.test.sh
           scripts/check-pr-description.test.sh
+          scripts/report-main.test.sh
 
   # On a draft this job is `Draft CI`, so the required `Full CI` stays expected until the run that
   # marking it ready starts has finished. A skipped job reports its name unevaluated, never `Full CI`,
@@ -88,3 +89,28 @@ jobs:
               exit 1
               ;;
           esac
+
+  # A failure on main opens the issue "Main build failed", or comments on it; the next pass closes it.
+  report:
+    name: Report the result on main
+    needs: [changes, checks]
+    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SHA: ${{ github.sha }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          read -ra results <<<"${RESULTS}"
+          scripts/report-main.sh CI codeql.yml "${results[@]}"

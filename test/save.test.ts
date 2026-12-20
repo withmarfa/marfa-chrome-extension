@@ -13,10 +13,10 @@ import {
 import { defaultKind, type Settings, DEFAULT_HIGHLIGHTS } from '../lib/settings';
 import { KINDS, type Kind } from '../lib/sources';
 import { ProblemError } from '../lib/problems';
-import { SignedOutError } from '../lib/session';
 import { typeCatalog } from '../lib/types';
 import { Editor } from '../lib/edit';
-import { json, lookupMemory, MARFA, testMarfa, type Handler } from './fakes';
+import { WrittenText } from '../lib/written';
+import { json, lookupMemory, MARFA, MemoryArea, testMarfa, type Handler } from './fakes';
 import { SHIPPED } from './fixtures/types';
 
 const ID = '019b2f00-0000-7000-8000-000000000001';
@@ -37,6 +37,7 @@ function context(): SaveContext {
     catalog: typeCatalog(SHIPPED),
     collections: new Set(),
     typesUsed: [],
+    written: new WrittenText(new MemoryArea()),
     ...lookupMemory(),
   };
 }
@@ -137,15 +138,17 @@ describe('savePage', () => {
     });
   });
 
-  it('saves an Article with its text when Article text is on', async () => {
+  it('saves an Article with its text when Article text is on, and records the text it wrote', async () => {
     const marfa = marfaWith(async (request) => created((await request.json()) as never));
+    const saving = context();
     const saved = await savePage(
       marfa,
       PAGE,
       { ...DRAFT, articleText: true },
-      context(),
+      saving,
       new Editor(),
     );
+    expect(await saving.written.isOwn(ID, { body: 'Once upon a time.' })).toBe(true);
     expect(await writes(marfa)[0]?.json()).toMatchObject({
       type: 'core.media.article',
       properties: { body: 'Once upon a time.', word_count: 4 },
@@ -156,7 +159,9 @@ describe('savePage', () => {
   it('saves a Bookmark when Article text is on but the page has no article', async () => {
     const marfa = marfaWith(async (request) => created((await request.json()) as never));
     const plain = { ...PAGE, article: { article: null, reason: 'empty' as const } };
-    await savePage(marfa, plain, { ...DRAFT, articleText: true }, context(), new Editor());
+    const saving = context();
+    await savePage(marfa, plain, { ...DRAFT, articleText: true }, saving, new Editor());
+    expect(await saving.written.isOwn(ID, { body: 'Once upon a time.' })).toBe(false);
     expect(await writes(marfa)[0]?.json()).toMatchObject({ type: 'core.bookmark' });
   });
 
@@ -221,13 +226,6 @@ describe('savePage', () => {
     reachable = true;
     await savePage(marfa, PAGE, DRAFT, context(), new Editor());
     expect(ids).toEqual([ID, ID]);
-  });
-
-  it('says the sign-in lapsed when Marfa still refuses the token', async () => {
-    const marfa = marfaWith(() => json({ error: { code: 'unauthorized', message: 'No.' } }, 401));
-    await expect(savePage(marfa, PAGE, DRAFT, context(), new Editor())).rejects.toThrow(
-      SignedOutError,
-    );
   });
 
   it('asks for Allow in Marfa when the type isn’t granted', async () => {

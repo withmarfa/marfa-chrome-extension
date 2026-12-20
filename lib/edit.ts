@@ -3,11 +3,12 @@ import { fieldRows, mapItem, withType } from './mapping';
 import { pageValues } from './page-read';
 import type { PageValues } from './page-values';
 import { ProblemError } from './problems';
-import { retypeBody, type StoredItem } from './retype';
+import { articleTextOf, retypeBody, type StoredItem } from './retype';
 import { Serial } from './serial';
 import type { KindSettings, Tier } from './settings';
 import type { FieldSource, Kind } from './sources';
 import type { Catalog } from './types';
+import type { WrittenText } from './written';
 
 /** One change the owner makes to a saved page in the popup. */
 export type Change =
@@ -39,6 +40,7 @@ export interface Edited {
 export interface EditContext {
   kinds: Record<Kind, KindSettings>;
   catalog: () => Promise<Catalog>;
+  written: WrittenText;
 }
 
 /** A first try and three more, each on the item as Marfa last answered it. */
@@ -153,14 +155,21 @@ export class Editor {
           body = noteBody(snapshot, change.note, request.page, context.kinds, await catalogNow());
           break;
         case 'article': {
+          const { kinds, written } = context;
+          const types = await catalogNow();
           const retyped = retypeBody({
             to: change.on ? 'article' : 'page',
-            kinds: context.kinds,
-            catalog: await catalogNow(),
+            kinds,
+            catalog: types,
             item: snapshot,
             values: pageValues(request.page),
             text: change.restore,
+            ownText: await written.isOwn(id, articleTextOf(kinds, types, snapshot)),
           });
+          // Recorded before sending, so a write whose answer is lost is still known as the extension's.
+          if (change.on && change.restore === undefined) {
+            await written.record(id, articleTextOf(kinds, types, retyped.body));
+          }
           body = { ...retyped.body };
           removed = retyped.removed;
           break;

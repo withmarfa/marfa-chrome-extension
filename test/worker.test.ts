@@ -5,12 +5,14 @@ import { SHIPPED } from './fixtures/types';
 import type { Answers } from '../lib/messages';
 import { SignedOutError } from '../lib/session';
 import { answerer, type WorkerDeps, type WorkerSession } from '../lib/worker';
+import { WrittenText } from '../lib/written';
 
 const deps = {
   sync: { get: vi.fn(), set: vi.fn() },
   readPage: vi.fn(),
   showIcon: vi.fn(),
   image: vi.fn(),
+  written: new WrittenText(new MemoryArea()),
   ...lookupMemory(),
 } satisfies WorkerDeps;
 
@@ -215,6 +217,29 @@ function stored(type: string, state = 'active') {
   });
 }
 
+const PAGE = {
+  ...STORY,
+  title: 'A story',
+  description: null,
+  author: null,
+  published: null,
+  image: null,
+  language: null,
+  siteName: null,
+  favicon: null,
+  selection: null,
+  article: { article: null, reason: 'empty' as const },
+};
+
+const DRAFT = {
+  id: ID,
+  note: '',
+  tier: 'library' as const,
+  collection: null,
+  tags: [],
+  articleText: false,
+};
+
 describe('the worker’s saving answers', () => {
   it('answers a page saved before with its details, and ticks the toolbar icon', async () => {
     const found = { id: ID, type: 'core.bookmark', title: null, state: 'active', fields: ['url'] };
@@ -229,32 +254,29 @@ describe('the worker’s saving answers', () => {
       const body = (await request.json()) as { type: string };
       return stored(body.type);
     });
-    const page = {
-      ...STORY,
-      title: 'A story',
-      description: null,
-      author: null,
-      published: null,
-      image: null,
-      language: null,
-      siteName: null,
-      favicon: null,
-      selection: null,
-      article: { article: null, reason: 'empty' as const },
-    };
-    const draft = {
-      id: ID,
-      note: '',
-      tier: 'library' as const,
-      collection: null,
-      tags: [],
-      articleText: false,
-    };
-    expect(await ask({ kind: 'save-page', tabId: 7, page, draft })).toMatchObject({
+    expect(await ask({ kind: 'save-page', tabId: 7, page: PAGE, draft: DRAFT })).toMatchObject({
       existing: false,
     });
     expect(await area.get('typesUsed')).toEqual({ typesUsed: ['core.bookmark'] });
     expect(showIcon).toHaveBeenCalledWith(7, STORY.address, 'saved');
+  });
+
+  it('shows no tick when Try Again finds this save’s item in the Bin', async () => {
+    const { ask, showIcon } = connected(async (request) => {
+      if (request.method === 'GET') return stored('core.bookmark', 'trashed');
+      const body = (await request.json()) as { type: string };
+      return json({
+        item: { id: ID, type: body.type, version: 3, state: 'trashed', properties: {} },
+        metadata: { item_id: ID, tags: [], extensions: {} },
+        acknowledged: true,
+      });
+    });
+    expect(await ask({ kind: 'save-page', tabId: 7, page: PAGE, draft: DRAFT })).toMatchObject({
+      existing: true,
+      page: { state: 'trashed' },
+    });
+    expect(showIcon).toHaveBeenCalledWith(7, STORY.address, 'ready');
+    expect(showIcon).not.toHaveBeenCalledWith(7, STORY.address, 'saved');
   });
 
   it('clears the tick on Move to Bin and puts it back on Undo', async () => {

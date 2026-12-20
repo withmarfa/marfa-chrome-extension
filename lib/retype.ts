@@ -20,6 +20,8 @@ export interface RetypeInput {
   values: Values;
   /** The text fields to put back as they were, for Undo, instead of the page's text or of clearing it. */
   text?: Record<string, unknown>;
+  /** Whether the item's article text is exactly what the extension last wrote to it (`WrittenText`). */
+  ownText: boolean;
 }
 
 /** The part of `PATCH /items/{id}` that moves the item to the other type. */
@@ -41,6 +43,10 @@ function isTextSource(source: unknown): boolean {
   return from === 'article_text' || from === 'word_count';
 }
 
+function isArticleText(source: unknown): boolean {
+  return sourceOf(source) === 'article_text';
+}
+
 /** The Article kind's settings for an item of `type`. */
 function articleSettings(
   kinds: RetypeInput['kinds'],
@@ -53,20 +59,38 @@ function articleSettings(
 }
 
 /** The fields an article type takes its text and word count into, by the Article kind's mapping. */
-function textFields(kinds: RetypeInput['kinds'], catalog: Catalog, item: StoredItem): string[] {
+function textFields(
+  kinds: RetypeInput['kinds'],
+  catalog: Catalog,
+  item: StoredItem,
+  isText = isTextSource,
+): string[] {
   const type = catalog.get(item.type);
   if (type === undefined) {
     return Object.keys(item.properties).filter((name) =>
-      isTextSource({ from: defaultValue('article', name) }),
+      isText({ from: defaultValue('article', name) }),
     );
   }
   return fieldRows('article', articleSettings(kinds, catalog, item.type), type)
-    .filter((row) => isTextSource(row.source))
+    .filter((row) => isText(row.source))
     .map((row) => row.field);
 }
 
 function empty(value: unknown): boolean {
   return value === undefined || value === null || value === '';
+}
+
+/** The item's article text, by field, which `WrittenText` records and compares. */
+export function articleTextOf(
+  kinds: RetypeInput['kinds'],
+  catalog: Catalog,
+  item: StoredItem,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    textFields(kinds, catalog, item, isArticleText)
+      .filter((name) => !empty(item.properties[name]))
+      .map((name) => [name, item.properties[name]]),
+  );
 }
 
 function sameText(a: unknown, b: unknown): boolean {
@@ -76,24 +100,9 @@ function sameText(a: unknown, b: unknown): boolean {
 }
 
 /**
- * Whether the item's text is still the article text the extension adds, as the page reads now: only then is it the
- * extension's to take away. Text the owner wrote, or a page that no longer reads, keeps it.
- */
-function textIsTheArticle(input: RetypeInput): boolean {
-  const { kinds, catalog, item, values } = input;
-  const type = catalog.get(item.type);
-  if (type === undefined) return false;
-  const settings = articleSettings(kinds, catalog, item.type);
-  const mapped = mapItem({ kind: 'article', settings, type, values }).item.properties;
-  return fieldRows('article', settings, type)
-    .filter((row) => sourceOf(row.source) === 'article_text' && !empty(item.properties[row.field]))
-    .every((row) => sameText(item.properties[row.field], mapped[row.field]));
-}
-
-/**
  * Turns Article text on or off for a saved page as a change of type, never a second item. Turning it on puts the
- * page's text in, and answers any other text it replaced; turning it off takes the text out only while it is still
- * the page's article text, and otherwise leaves it. `removed` is what Undo sends back as `text`. Any other field is
+ * page's text in, and answers any other text it replaced; turning it off takes the text out only while it is exactly
+ * what the extension wrote, and otherwise leaves it. `removed` is what Undo sends back as `text`. Any other field is
  * filled only where the item has nothing, so a title or note the owner changed in Marfa stays. Tier, collection and
  * tags stay the item's.
  */
@@ -101,7 +110,7 @@ export function retypeBody(input: RetypeInput): {
   body: RetypeBody;
   removed: Record<string, unknown>;
 } {
-  const { to, kinds, catalog, item, values } = input;
+  const { to, kinds, catalog, item, values, ownText } = input;
   const resolved = resolveKind(to, kinds[to], catalog, new Set());
   if (resolved.type === null) throw new ProblemError({ kind: 'no-type' });
   const destination = resolved.type;
@@ -112,12 +121,11 @@ export function retypeBody(input: RetypeInput): {
     .properties;
   if (to === 'page') {
     const restore = input.text ?? {};
-    const ours = textIsTheArticle(input);
     for (const name of textFields(kinds, catalog, item)) {
       const value = item.properties[name];
       if (Object.hasOwn(restore, name)) {
         if (!empty(value) && !sameText(value, restore[name])) removed[name] = value;
-      } else if (!empty(value) && (ours || !destination.fields.has(name))) {
+      } else if (!empty(value) && (ownText || !destination.fields.has(name))) {
         removed[name] = value;
         cleared.push(name);
       }
@@ -134,7 +142,7 @@ export function retypeBody(input: RetypeInput): {
     if (Object.keys(text).length === 0) throw new ProblemError({ kind: 'no-article' });
     for (const [name, value] of Object.entries(text)) {
       const before = item.properties[name];
-      if (!empty(before) && !sameText(before, value)) removed[name] = before;
+      if (!ownText && !empty(before) && !sameText(before, value)) removed[name] = before;
     }
     Object.assign(properties, text);
   }

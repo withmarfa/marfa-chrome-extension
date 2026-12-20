@@ -11,6 +11,7 @@ import { listener } from '../lib/router';
 import { Session } from '../lib/session';
 import { unknownTypesIn } from '../lib/types-used';
 import { answerer, iconFor } from '../lib/worker';
+import { WrittenText } from '../lib/written';
 
 const ALL_SITES = { origins: ['<all_urls>'] };
 
@@ -57,6 +58,7 @@ export default defineBackground(() => {
     sync,
     features,
     unknownTypes,
+    written: new WrittenText(browser.storage.local),
     showIcon: (tabId, address, state) => icons.show(tabId, address, state),
     image: (tabId) => ({
       fetch: async (address) =>

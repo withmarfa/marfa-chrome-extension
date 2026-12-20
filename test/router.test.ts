@@ -3,7 +3,8 @@ import type { Request } from '../lib/messages';
 import type { PageValues } from '../lib/page-values';
 import { listener } from '../lib/router';
 import { answerer, type WorkerDeps, type WorkerSession } from '../lib/worker';
-import { lookupMemory } from './fakes';
+import { WrittenText } from '../lib/written';
+import { lookupMemory, MemoryArea } from './fakes';
 
 const EXTENSION = {
   id: 'mkcmhkdbkmdahgcomfagibpelcbfande',
@@ -113,6 +114,7 @@ describe('the worker’s messages', () => {
           mayReach: refused,
           hasAccess: refused,
         })),
+        written: new WrittenText(new MemoryArea()),
         ...lookupMemory(),
       } satisfies WorkerDeps;
       const answer = answerer(session, deps);

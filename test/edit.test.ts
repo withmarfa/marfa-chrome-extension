@@ -5,7 +5,8 @@ import { ProblemError } from '../lib/problems';
 import { defaultKind } from '../lib/settings';
 import { KINDS, type Kind } from '../lib/sources';
 import { typeCatalog } from '../lib/types';
-import { json, MARFA, testMarfa, type Handler } from './fakes';
+import { WrittenText } from '../lib/written';
+import { json, MARFA, MemoryArea, testMarfa, type Handler } from './fakes';
 import { SHIPPED } from './fixtures/types';
 
 const ID = '019b2f00-0000-7000-8000-000000000001';
@@ -13,7 +14,8 @@ const kinds = Object.fromEntries(KINDS.map((kind) => [kind, defaultKind(kind)]))
   Kind,
   ReturnType<typeof defaultKind>
 >;
-const context = { kinds, catalog: () => Promise.resolve(typeCatalog(SHIPPED)) };
+const catalog = () => Promise.resolve(typeCatalog(SHIPPED));
+const context = { kinds, catalog, written: new WrittenText(new MemoryArea()) };
 
 const PROPERTIES = { url: 'https://example.com/story', title: 'Mine', notes: 'Old note' };
 
@@ -185,17 +187,18 @@ describe('editing a saved page', () => {
 
   it('keeps what another device wrote when it turns the text off after a conflict', async () => {
     const article = { ...PROPERTIES, body: 'Once upon a time.', word_count: 1 };
+    const written = new WrittenText(new MemoryArea());
+    await written.record(ID, { body: 'Once upon a time.' });
     const changed = { ...article, title: 'Renamed elsewhere', author: 'Someone' };
     const marfa = testMarfa(async (each) => {
       if (each.method === 'GET') return json({ item: stored(3, 'core.media.article', article) });
       const body = (await each.json()) as { version: number };
       return body.version === 3 ? conflict(6, changed, 'core.media.article') : saved(7);
     });
-    const edited = await new Editor().edit(
-      marfa,
-      request({ field: 'article', on: false }),
-      context,
-    );
+    const edited = await new Editor().edit(marfa, request({ field: 'article', on: false }), {
+      ...context,
+      written,
+    });
     expect(edited).toEqual({
       version: 7,
       type: 'core.bookmark',
@@ -233,6 +236,7 @@ describe('editing a saved page', () => {
       },
     ]);
     const owned = {
+      written: new WrittenText(new MemoryArea()),
       kinds: {
         ...kinds,
         article: {
@@ -274,5 +278,110 @@ describe('editing a saved page', () => {
     });
     await Promise.all([note, bin]);
     expect(order).toEqual(['note', 'bin']);
+  });
+});
+
+/** A Marfa holding one item, which applies each PATCH as Marfa does. */
+function holding(properties: Record<string, unknown>, type = 'core.bookmark') {
+  let item: ReturnType<typeof stored> & { properties: Record<string, unknown> } = {
+    ...stored(3, type),
+    properties,
+  };
+  const marfa = testMarfa(async (each) => {
+    if (each.method === 'PATCH') {
+      const body = (await each.json()) as {
+        type?: string;
+        properties?: Record<string, unknown>;
+        clear_properties?: string[];
+      };
+      const cleared = body.clear_properties ?? [];
+      const next = Object.fromEntries(
+        Object.entries({ ...item.properties, ...body.properties }).filter(
+          ([name]) => !cleared.includes(name),
+        ),
+      );
+      item = { ...stored(item.version + 1, body.type ?? item.type), properties: next };
+    }
+    return json({ item, metadata: { item_id: ID, tags: [], extensions: {} } });
+  });
+  return { marfa, held: () => item };
+}
+
+describe('turning Article text off', () => {
+  const NOT_READ: PageValues = { ...PAGE, article: { article: null, reason: 'empty' } };
+  const UPDATED: PageValues = {
+    ...PAGE,
+    article: { article: { markdown: 'An updated story.', wordCount: 3 } },
+  };
+
+  async function turnedOn() {
+    const { marfa, held } = holding(PROPERTIES);
+    const written = new WrittenText(new MemoryArea());
+    const editor = new Editor();
+    const on = await editor.edit(marfa, request({ field: 'article', on: true }), {
+      ...context,
+      written,
+    });
+    const off = (page: PageValues) =>
+      editor.edit(
+        marfa,
+        { ...request({ field: 'article', on: false }, on.version), type: on.type, page },
+        { ...context, written },
+      );
+    return { marfa, held, written, off };
+  }
+
+  it.each([
+    ['as it reads now', PAGE],
+    ['after the story was updated', UPDATED],
+    ['when the page can’t be read', NOT_READ],
+  ])('clears the text the extension wrote, %s', async (_, page) => {
+    const { held, off } = await turnedOn();
+    const edited = await off(page);
+    expect(held().type).toBe('core.bookmark');
+    expect(held().properties).not.toHaveProperty('body');
+    expect(edited.removed).toEqual({ body: 'Once upon a time.', word_count: 4 });
+  });
+
+  it.each([
+    ['an edit', 'Once upon a time, and my thoughts.'],
+    ['an edit only to its spacing', 'Once upon a time. '],
+  ])('keeps a body the owner changed with %s', async (_, body) => {
+    const { marfa, held, off } = await turnedOn();
+    await marfa.send((client) =>
+      client.PATCH('/items/{id}', {
+        params: { path: { id: ID } },
+        body: { properties: { body }, version: held().version, version_match: 'exact' },
+      }),
+    );
+    const edited = await off(PAGE);
+    expect(held().type).toBe('core.bookmark');
+    expect(held().properties.body).toBe(body);
+    expect(edited.removed).toEqual({ word_count: 4 });
+  });
+
+  it('keeps a body the extension has no record of writing, as on another computer', async () => {
+    const article = { ...PROPERTIES, body: 'Once upon a time.', word_count: 4 };
+    const { marfa, held } = holding(article, 'core.media.article');
+    const edited = await new Editor().edit(
+      marfa,
+      { ...request({ field: 'article', on: false }), type: 'core.media.article' },
+      { ...context, written: new WrittenText(new MemoryArea()) },
+    );
+    expect(held().type).toBe('core.bookmark');
+    expect(held().properties.body).toBe('Once upon a time.');
+    expect(edited.removed).toEqual({ word_count: 4 });
+  });
+
+  it('records no text that Undo puts back, which may be the owner’s', async () => {
+    const { marfa, held } = holding(PROPERTIES);
+    const written = new WrittenText(new MemoryArea());
+    const restore = { body: 'My own summary.' };
+    await new Editor().edit(marfa, request({ field: 'article', on: true, restore }), {
+      ...context,
+      written,
+    });
+    expect(held().properties.body).toBe('My own summary.');
+    expect(await written.isOwn(ID, restore)).toBe(false);
   });
 });

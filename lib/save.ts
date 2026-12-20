@@ -14,10 +14,12 @@ import {
 import { pageValues } from './page-read';
 import type { PageValues } from './page-values';
 import { ProblemError, type Problem } from './problems';
+import { articleTextOf } from './retype';
 import { cleanTags, type Settings, type Tier } from './settings';
 import type { Kind, Values } from './sources';
 import type { Catalog, ResolvedType } from './types';
 import { uuidv7 } from './uuid';
+import type { WrittenText } from './written';
 
 type Item = components['schemas']['Item'];
 
@@ -55,6 +57,7 @@ export interface SaveContext extends LookupMemory {
   /** The collections named in settings that this Marfa holds. */
   collections: ReadonlySet<string>;
   typesUsed: string[];
+  written: WrittenText;
   /** `afterPageSaved` unless a test gives its own. */
   afterSaved?: typeof afterPageSaved;
 }
@@ -119,7 +122,10 @@ function complete(mapped: Mapped, type: ResolvedType): Mapped {
   throw new ProblemError({ kind: 'missing-field', field: type.fields.get(name)?.label ?? name });
 }
 
-/** Seam for highlights: runs after a page is first saved, as a selection made before the popup opened becomes one. */
+/**
+ * Seam for highlights: runs once a page's save is done, as a selection made before the popup opened becomes one. It
+ * runs again when a save finishes after a lost answer, so it must be safe to repeat.
+ */
 export const afterPageSaved: (page: SavedPage, values: Values) => Promise<void> = () =>
   Promise.resolve();
 
@@ -221,7 +227,7 @@ async function finishLostSave(
     ({ version, type } = await editor.edit(
       marfa,
       { id: draft.id, version, type, change, page },
-      { kinds: settings.kinds, catalog: () => Promise.resolve(catalog) },
+      { kinds: settings.kinds, catalog: () => Promise.resolve(catalog), written: context.written },
     ));
   }
   held = await readSaved(marfa, draft.id, settings, catalog);
@@ -267,6 +273,16 @@ export async function savePage(
     }),
     type,
   );
+  if (kind === 'article') {
+    // Recorded before sending, so a create whose answer is lost is still known as the extension's.
+    await context.written.record(
+      draft.id,
+      articleTextOf(context.settings.kinds, context.catalog, {
+        type: type.id,
+        properties: body.properties,
+      }),
+    );
+  }
   const { item, acknowledged } = await create(marfa, draft.id, body);
   if (acknowledged) {
     if (item.state === 'trashed') {

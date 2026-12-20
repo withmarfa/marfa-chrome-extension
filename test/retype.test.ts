@@ -71,7 +71,14 @@ const ARTICLE = {
 describe('retypeBody', () => {
   it('turns a Bookmark into an Article with its text, filling only fields it lacks', () => {
     expect(
-      retypeBody({ to: 'article', kinds: kinds(), catalog, item: BOOKMARK, values: VALUES }),
+      retypeBody({
+        to: 'article',
+        kinds: kinds(),
+        catalog,
+        item: BOOKMARK,
+        values: VALUES,
+        ownText: false,
+      }),
     ).toEqual({
       body: {
         type: 'core.media.article',
@@ -82,9 +89,16 @@ describe('retypeBody', () => {
     });
   });
 
-  it('turns an Article into a Bookmark, clearing exactly its text and keeping the rest', () => {
+  it('turns an Article into a Bookmark, clearing exactly its own text and keeping the rest', () => {
     expect(
-      retypeBody({ to: 'page', kinds: kinds(), catalog, item: ARTICLE, values: VALUES }),
+      retypeBody({
+        to: 'page',
+        kinds: kinds(),
+        catalog,
+        item: ARTICLE,
+        values: VALUES,
+        ownText: true,
+      }),
     ).toEqual({
       body: {
         type: 'core.bookmark',
@@ -105,19 +119,22 @@ describe('retypeBody', () => {
       item: { ...BOOKMARK, properties: { ...BOOKMARK.properties, author: 'Ada Lovelace' } },
       values: {},
       text: removed,
+      ownText: false,
     });
     expect(body.properties).toEqual(removed);
   });
 
-  it('replaces text the extension added, since the text is the article’s', () => {
-    const { body } = retypeBody({
+  it('replaces text the extension wrote without answering it as replaced', () => {
+    const { body, removed } = retypeBody({
       to: 'article',
       kinds: kinds(),
       catalog,
       item: { ...ARTICLE, properties: { ...ARTICLE.properties, author: 'Someone' } },
       values: { ...VALUES, article_text: 'Newer text.', word_count: 2 },
+      ownText: true,
     });
     expect(body.properties).toEqual({ body: 'Newer text.', word_count: 2 });
+    expect(removed).toEqual({});
   });
 
   it('moves an owner’s type to the current type and back, filling a required field from its mapping', () => {
@@ -129,14 +146,22 @@ describe('retypeBody', () => {
       properties: { url: 'https://example.com/story', title: 'Mine', summary: 'Kept', notes: 'n' },
     };
     expect(
-      retypeBody({ to: 'article', kinds: owned, catalog, item: clipping, values: VALUES }).body,
+      retypeBody({
+        to: 'article',
+        kinds: owned,
+        catalog,
+        item: clipping,
+        values: VALUES,
+        ownText: false,
+      }).body,
     ).toEqual({
       type: 'core.media.article',
       retype: true,
       properties: { body: 'Once upon a time.', word_count: 4, author: 'Ada Lovelace' },
     });
     expect(
-      retypeBody({ to: 'page', kinds: owned, catalog, item: ARTICLE, values: {} }).body,
+      retypeBody({ to: 'page', kinds: owned, catalog, item: ARTICLE, values: {}, ownText: true })
+        .body,
     ).toEqual({
       type: 'acme.clipping',
       retype: true,
@@ -148,7 +173,7 @@ describe('retypeBody', () => {
   it('refuses before sending when a required field would stay empty', () => {
     const owned = kinds({ page: { type: 'acme.clipping' } });
     const attempt = () =>
-      retypeBody({ to: 'page', kinds: owned, catalog, item: ARTICLE, values: {} });
+      retypeBody({ to: 'page', kinds: owned, catalog, item: ARTICLE, values: {}, ownText: true });
     expect(attempt).toThrow(ProblemError);
     expect(attempt).toThrow(
       expect.objectContaining({ problem: { kind: 'missing-field', field: 'Summary' } }),
@@ -161,7 +186,9 @@ describe('retypeBody', () => {
       properties: { url: 'https://example.com/story', title: 'Mine', body: 'Text', word_count: 1 },
     };
     const values = { article_text: 'Text', word_count: 1 };
-    expect(retypeBody({ to: 'page', kinds: kinds(), catalog, item: longread, values })).toEqual({
+    expect(
+      retypeBody({ to: 'page', kinds: kinds(), catalog, item: longread, values, ownText: true }),
+    ).toEqual({
       body: {
         type: 'core.bookmark',
         retype: true,
@@ -170,6 +197,22 @@ describe('retypeBody', () => {
       },
       removed: { body: 'Text', word_count: 1 },
     });
+  });
+
+  it.each([
+    ['the page reads differently now', { ...VALUES, article_text: 'An updated story.' }],
+    ['the page can’t be read', {}],
+  ])('clears its own text when %s', (_, values) => {
+    const off = retypeBody({
+      to: 'page',
+      kinds: kinds(),
+      catalog,
+      item: ARTICLE,
+      values,
+      ownText: true,
+    });
+    expect(off.body.clear_properties).toEqual(['body', 'word_count']);
+    expect(off.removed).toEqual({ body: 'Once upon a time.', word_count: 4 });
   });
 
   describe('a body the owner wrote', () => {
@@ -185,6 +228,7 @@ describe('retypeBody', () => {
         catalog,
         item: OWNED,
         values: VALUES,
+        ownText: false,
       });
       expect(on.body.properties).toMatchObject({ body: 'Once upon a time.', word_count: 4 });
       expect(on.removed).toEqual({ body: 'My own summary.' });
@@ -200,6 +244,7 @@ describe('retypeBody', () => {
         item: article,
         values: VALUES,
         text: on.removed,
+        ownText: true,
       });
       expect(undo.body).toEqual({
         type: 'core.bookmark',
@@ -210,7 +255,7 @@ describe('retypeBody', () => {
       expect(undo.removed).toEqual({ body: 'Once upon a time.', word_count: 4 });
     });
 
-    it('stays when the text goes off, since it isn’t the page’s article text', () => {
+    it('stays when the text goes off, since the extension didn’t write it', () => {
       const article = {
         type: 'core.media.article',
         properties: { ...OWNED.properties, word_count: 3 },
@@ -221,6 +266,7 @@ describe('retypeBody', () => {
         catalog,
         item: article,
         values: VALUES,
+        ownText: false,
       });
       expect(off.body).toEqual({
         type: 'core.bookmark',
@@ -231,32 +277,44 @@ describe('retypeBody', () => {
       expect(off.removed).toEqual({ word_count: 3 });
     });
 
-    it('stays when the page no longer reads as an article', () => {
-      const off = retypeBody({ to: 'page', kinds: kinds(), catalog, item: ARTICLE, values: {} });
+    it('stays when it is the article text the page reads now, if the extension didn’t write it', () => {
+      const off = retypeBody({
+        to: 'page',
+        kinds: kinds(),
+        catalog,
+        item: ARTICLE,
+        values: VALUES,
+        ownText: false,
+      });
       expect(off.body.clear_properties).toEqual(['word_count']);
       expect(off.removed).toEqual({ word_count: 4 });
-    });
-
-    it('is still taken off as the article text when only its spacing differs', () => {
-      const spaced = {
-        ...ARTICLE,
-        properties: { ...ARTICLE.properties, body: '  Once upon\n\na time. ' },
-      };
-      const off = retypeBody({ to: 'page', kinds: kinds(), catalog, item: spaced, values: VALUES });
-      expect(off.body.clear_properties).toEqual(['body', 'word_count']);
     });
 
     it('is not answered as replaced when it already is the article text', () => {
       const same = { ...OWNED, properties: { ...OWNED.properties, body: 'Once upon a time.' } };
       expect(
-        retypeBody({ to: 'article', kinds: kinds(), catalog, item: same, values: VALUES }).removed,
+        retypeBody({
+          to: 'article',
+          kinds: kinds(),
+          catalog,
+          item: same,
+          values: VALUES,
+          ownText: false,
+        }).removed,
       ).toEqual({});
     });
   });
 
   it('refuses to turn the text on when the page has none', () => {
     expect(() =>
-      retypeBody({ to: 'article', kinds: kinds(), catalog, item: BOOKMARK, values: {} }),
+      retypeBody({
+        to: 'article',
+        kinds: kinds(),
+        catalog,
+        item: BOOKMARK,
+        values: {},
+        ownText: false,
+      }),
     ).toThrow(expect.objectContaining({ problem: { kind: 'no-article' } }));
   });
 });

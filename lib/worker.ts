@@ -26,6 +26,7 @@ import {
 import { SignedOutError, type Session } from './session';
 import { loadSettings, type SyncArea } from './settings';
 import { loadTypesUsed, rememberType, type UnknownTypes } from './types-used';
+import type { WrittenText } from './written';
 
 export type WorkerSession = Pick<
   Session,
@@ -42,6 +43,7 @@ export interface WorkerDeps {
   /** What each Marfa can do and the types it doesn't have, shared with the tab lookups. */
   features: Features;
   unknownTypes: UnknownTypes;
+  written: WrittenText;
 }
 
 /** The owner's Marfa, while connected. */
@@ -53,7 +55,12 @@ export async function marfaOf(session: WorkerSession): Promise<Marfa> {
 
 async function contextOf(
   marfa: Marfa,
-  { sync, features, unknownTypes }: Pick<WorkerDeps, 'sync' | 'features' | 'unknownTypes'>,
+  {
+    sync,
+    features,
+    unknownTypes,
+    written,
+  }: Pick<WorkerDeps, 'sync' | 'features' | 'unknownTypes' | 'written'>,
 ): Promise<SaveContext> {
   const [settings, catalog, typesUsed] = await Promise.all([
     loadSettings(sync),
@@ -61,7 +68,7 @@ async function contextOf(
     loadTypesUsed(sync),
   ]);
   const collections = await knownCollections(marfa, settings, catalog);
-  return { settings, catalog, collections, typesUsed, features, unknownTypes };
+  return { settings, catalog, collections, typesUsed, features, unknownTypes, written };
 }
 
 /** Whether the page at `address` is saved, for the toolbar icon. */
@@ -133,7 +140,8 @@ export function answerer(session: WorkerSession, deps: WorkerDeps) {
           editor,
         );
         if (!saved.existing) await rememberType(deps.sync, saved.page.type).catch(() => undefined);
-        await deps.showIcon(request.tabId, request.page.address, 'saved');
+        const binned = saved.page.state === 'trashed';
+        await deps.showIcon(request.tabId, request.page.address, binned ? 'ready' : 'saved');
         return saved;
       }
       case 'edit-page': {
@@ -142,6 +150,7 @@ export function answerer(session: WorkerSession, deps: WorkerDeps) {
         const edited = await editor.edit(marfa, request.edit, {
           kinds: settings.kinds,
           catalog: () => catalogOf(marfa),
+          written: deps.written,
         });
         if (request.edit.change.field === 'article') {
           await rememberType(deps.sync, edited.type).catch(() => undefined);

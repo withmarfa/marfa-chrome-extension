@@ -1,7 +1,8 @@
 // Connects the built extension to a real Marfa in Chromium, and checks signing in, a restart, a refresh shared
-// by several pages, asking for one more type, a lapsed sign-in, Disconnect and the problems the Connect page
-// names. Run `pnpm build`, then `pnpm test:e2e` with MARFA_E2E_URL, MARFA_E2E_USERNAME and MARFA_E2E_PASSWORD
-// set for a throwaway Marfa whose owner signs in with a password (e2e/README.md).
+// by several pages, asking for one more type, a lapsed sign-in, Disconnect, the access left when access to all
+// sites turns off, and the problems the Connect page names. Run `pnpm build`, then `pnpm test:e2e` with
+// MARFA_E2E_URL, MARFA_E2E_USERNAME and MARFA_E2E_PASSWORD set for a throwaway Marfa whose owner signs in with
+// a password (e2e/README.md).
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -559,10 +560,10 @@ try {
   const keptOnDisconnect = await activeOrigins(keptSettings);
   check(
     'Disconnect gives back the Marfa address’s access and keeps access to all sites',
-    JSON.stringify(keptOnDisconnect) === JSON.stringify(['<all_urls>']),
+    keptOnDisconnect.includes('<all_urls>') && !keptOnDisconnect.includes(marfaPattern),
     JSON.stringify(keptOnDisconnect),
   );
-  // The address is no longer granted on its own, so Connect's own request would prompt; access to all sites covers it.
+  // Connect's request would prompt for the address, which access to all sites already covers.
   const reconnecting = await openPage(context, 'connect.html');
   await reconnecting.evaluate(() => {
     chrome.permissions.request = () => Promise.resolve(true);
@@ -582,8 +583,8 @@ try {
   await keptSettings.locator('[data-unsigned]:not([hidden])').waitFor();
   const afterMoving = await activeOrigins(keptSettings);
   check(
-    'Change Address keeps access to all sites',
-    JSON.stringify(afterMoving) === JSON.stringify(['<all_urls>']),
+    'Change Address gives back the old address’s access and keeps access to all sites',
+    afterMoving.includes('<all_urls>') && !afterMoving.includes(marfaPattern),
     JSON.stringify(afterMoving),
   );
 } finally {

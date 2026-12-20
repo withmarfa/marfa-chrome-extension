@@ -21,8 +21,10 @@ import {
   type Settings,
 } from '../../lib/settings';
 import {
+  allowProblem,
   hashOf,
   hasSwitch,
+  holdsTyping,
   itemSubtitle,
   KIND_NAMES,
   kindWarning,
@@ -157,11 +159,15 @@ button('again').addEventListener('click', (event) => {
   const control = event.currentTarget as HTMLButtonElement;
   control.disabled = true;
   note.textContent = '';
-  void signInAgain(pageDeps).then(async (outcome) => {
-    if (outcome.kind === 'problem') note.textContent = wordsFor(outcome.problem);
-    control.disabled = false;
-    await refresh();
-  });
+  void (async () => {
+    try {
+      const outcome = await signInAgain(pageDeps);
+      if (outcome.kind === 'problem') note.textContent = wordsFor(outcome.problem);
+    } finally {
+      control.disabled = false;
+      await refresh();
+    }
+  })();
 });
 
 button('connect').addEventListener('click', () => {
@@ -360,11 +366,16 @@ function renderKind(kind: Kind): void {
         control.disabled = true;
         kindNote.textContent = '';
         void (async () => {
-          await flushAll();
-          const outcome = await allowTypes([type], pageDeps);
-          if (outcome.kind === 'problem') kindNote.textContent = wordsFor(outcome.problem);
-          control.disabled = false;
-          await refresh();
+          try {
+            await flushAll();
+            const outcome = await allowTypes([type], pageDeps);
+            if (outcome.kind === 'problem') kindNote.textContent = wordsFor(outcome.problem);
+          } catch (error) {
+            kindNote.textContent = allowProblem(error);
+          } finally {
+            control.disabled = false;
+            await refresh();
+          }
         })();
       },
       toggleShowAll: () => {
@@ -394,8 +405,8 @@ function typing(): boolean {
   const active = document.activeElement;
   return (
     kindPageRoot.contains(active) &&
-    (active instanceof HTMLTextAreaElement ||
-      (active instanceof HTMLInputElement && active.dataset.key !== 'tags'))
+    (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) &&
+    holdsTyping(active.dataset.key, active.value)
   );
 }
 

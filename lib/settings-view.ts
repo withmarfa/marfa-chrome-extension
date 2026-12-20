@@ -1,4 +1,5 @@
 import type { FieldRow, KindView } from './mapping';
+import { AskError } from './messages';
 import { cleanTags, TooLargeError, type KindSettings, type Tier } from './settings';
 import { isValueId, KINDS, labelOf, templateValues, type FieldSource, type Kind } from './sources';
 import { wordsFor, type Problem } from './problems';
@@ -203,6 +204,20 @@ export function saveProblem(error: unknown): string {
   return error instanceof TooLargeError
     ? 'This is too long to keep. Shorten a fixed value or template.'
     : 'Couldn’t keep this change. Try again in a minute.';
+}
+
+/** Why Allow in Marfa stopped short of Marfa's page, in words Settings shows. */
+export function allowProblem(error: unknown): string {
+  if (error instanceof AskError && error.signedOut) return 'Sign in again to allow this type.';
+  return 'Couldn’t allow this type. Try again in a minute.';
+}
+
+/**
+ * Whether the focused text field holds typing a redraw would lose: any text field, and the tags field (`key`
+ * `tags`) while it holds text not yet made a tag.
+ */
+export function holdsTyping(key: string | undefined, value: string): boolean {
+  return key !== 'tags' || value !== '';
 }
 
 /** What the Items row shows after the name: the tier, or nothing for Article text. */

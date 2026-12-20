@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { fieldRows, kindsView, type FieldRow, type KindView } from '../lib/mapping';
 import { defaultKind, TooLargeError, type Settings } from '../lib/settings';
+import { AskError } from '../lib/messages';
 import {
   addTags,
+  allowProblem,
   collectionChoices,
   fieldProblem,
   hashOf,
+  holdsTyping,
   itemSubtitle,
   kindNotices,
   kindWarning,
@@ -279,6 +282,31 @@ describe('a change that can’t be kept', () => {
     expect(saveProblem(new Error('MAX_WRITE_OPERATIONS_PER_MINUTE'))).toBe(
       'Couldn’t keep this change. Try again in a minute.',
     );
+  });
+});
+
+describe('Allow in Marfa when it can’t reach Marfa’s page', () => {
+  it('asks the owner to sign in again when the sign-in has lapsed', () => {
+    expect(allowProblem(new AskError(null, true))).toBe('Sign in again to allow this type.');
+  });
+
+  it('says to try again after any other failure', () => {
+    for (const error of [new AskError(null, false), new Error('Extension context invalidated.')]) {
+      expect(allowProblem(error)).toBe('Couldn’t allow this type. Try again in a minute.');
+    }
+  });
+});
+
+describe('a redraw while the owner types', () => {
+  it('waits for any text field with focus, empty or not', () => {
+    expect(holdsTyping('field:title', 'Hello')).toBe(true);
+    expect(holdsTyping('field:title', '')).toBe(true);
+    expect(holdsTyping(undefined, '')).toBe(true);
+  });
+
+  it('waits for the tags field only while it holds text not yet made a tag', () => {
+    expect(holdsTyping('tags', 'readi')).toBe(true);
+    expect(holdsTyping('tags', '')).toBe(false);
   });
 });
 

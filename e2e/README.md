@@ -1,4 +1,4 @@
-# End-to-end test
+# End-to-end tests
 
 `connect.ts` loads the built extension in Playwright's Chromium, headless, and connects it to a real Marfa. It checks:
 
@@ -11,11 +11,21 @@
 - Sign In Again, closing its window, and signing in again with the same client;
 - asking Marfa for one more type, Disconnect, and Change Address.
 
-It doesn't run in CI, because it needs a Marfa to sign in to.
+`save.ts` connects the same way, then saves through the service worker, asking it as the popup and the right-click menu will. It serves a page and its images from this computer, and checks:
+
+- reading the page, finding it not saved, and saving it in one item with its note, tier, collection and tags;
+- finding it again by another way of writing its address, and answering the saved page when it is saved again;
+- an edit after another device changed the item, and three quick edits sent from the same old version;
+- Article text on, off and Undo, which change the same item's type and keep the title changed elsewhere;
+- Move to Bin and Undo, and Save Link;
+- Save Image for an image on the page's own site, in a `data:` address, and on a site only the page may read; and refusing an SVG and a response that isn't an image;
+- Disconnect at the end, which revokes the app.
+
+Neither runs in CI, because each needs a Marfa to sign in to.
 
 ## Run it
 
-Use a throwaway Marfa, never one that holds data you keep. The test connects, approves and disconnects as its owner, and registers an app called Marfa for Chrome each time it runs. A run that stops part-way can leave the app approved; revoke it with `marfa apps revoke`.
+Use a throwaway Marfa, never one that holds data you keep. Each test connects, approves and disconnects as its owner, and registers an app called Marfa for Chrome each time it runs. `save.ts` also leaves the items it made in the Bin. A run that stops part-way can leave the app approved; revoke it with `marfa apps revoke`.
 
 1. Install Playwright's Chromium once:
 
@@ -29,6 +39,8 @@ Use a throwaway Marfa, never one that holds data you keep. The test connects, ap
    pnpm build
    MARFA_E2E_URL=https://marfa.example.com MARFA_E2E_USERNAME=owner MARFA_E2E_PASSWORD=… pnpm test:e2e
    ```
+
+   Run `pnpm test:e2e:save` the same way for the saving test.
 
 The Marfa must be reachable over `https` from this computer, and its owner must sign in with a password.
 

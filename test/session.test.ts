@@ -376,6 +376,34 @@ describe('requests to Marfa', () => {
   });
 });
 
+describe('a second refusal after a refresh', () => {
+  it('lapses the sign-in when Marfa refuses the new token too', async () => {
+    const session = await connected();
+    marfa.profileStatus = 401;
+    await expect(session.withMarfa((client) => client.GET('/profile'))).rejects.toEqual(
+      new SignedOutError(true),
+    );
+    expect(marfa.refreshes).toBe(1);
+    expect((await session.status()).state).toBe('lapsed');
+    expect(local.items.has('tokens')).toBe(false);
+  });
+
+  it('keeps the sign-in when the second 401 isn’t Marfa’s', async () => {
+    const session = await connected();
+    marfa.live.delete('marfa_at_1');
+    const proxy = deps({
+      fetch: fakeFetch((request) =>
+        new URL(request.url).pathname === '/profile'
+          ? new Response('Sign in to the network', { status: 401 })
+          : marfa.handle(request),
+      ).fetch,
+    });
+    const answer = await new Session(proxy).withMarfa((client) => client.GET('/profile'));
+    expect(answer.response.status).toBe(401);
+    expect((await session.status()).state).toBe('connected');
+  });
+});
+
 describe('signing in again and asking for more', () => {
   it('signs in again with the same client, asking for what was granted', async () => {
     const session = await connected();

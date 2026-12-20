@@ -1,4 +1,8 @@
+import { createClient } from '@withmarfa/client';
+import type { LookupMemory } from '../lib/lookup';
+import { marfaOver } from '../lib/marfa';
 import type { Area } from '../lib/session';
+import { unknownTypesIn } from '../lib/types-used';
 
 export class MemoryArea implements Area {
   readonly items = new Map<string, unknown>();
@@ -51,3 +55,15 @@ export const DISCOVERY = {
   response_types_supported: ['code'],
   code_challenge_methods_supported: ['S256'],
 };
+
+/** A `Marfa` that answers from `handler`, through the real client, and keeps every request it was sent. */
+export function testMarfa(handler: Handler) {
+  const { fetch, sent } = fakeFetch(handler);
+  const client = createClient({ baseUrl: MARFA, credential: 'token', fetch });
+  return { ...marfaOver(MARFA, (use) => use(client)), sent };
+}
+
+/** What the worker remembers about each Marfa between lookups, empty. */
+export function lookupMemory(): LookupMemory {
+  return { features: new Map(), unknownTypes: unknownTypesIn(new MemoryArea()) };
+}

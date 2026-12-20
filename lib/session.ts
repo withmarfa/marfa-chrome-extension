@@ -4,6 +4,7 @@ import {
   clientKnown,
   codeFrom,
   discover,
+  fromMarfa,
   exchangeCode,
   marfaRefused,
   RedirectedError,
@@ -256,7 +257,7 @@ export class Session {
 
   /**
    * Runs `use` with a client for the owner's Marfa. An answer of 401 to a token believed fresh refreshes it
-   * once and runs `use` again.
+   * once and runs `use` again; Marfa's own 401 to the new token too lapses the sign-in.
    */
   async withMarfa<T>(use: (marfa: MarfaClient) => Promise<{ response: Response } & T>): Promise<T> {
     const connection = await this.connection();
@@ -271,7 +272,14 @@ export class Session {
     const token = await this.accessToken();
     const answer = await use(client(token));
     if (answer.response.status !== 401) return answer;
-    return use(client(await this.accessToken({ replacing: token })));
+    const fresh = await this.accessToken({ replacing: token });
+    const again = await use(client(fresh));
+    if (again.response.status !== 401 || !fromMarfa(again.response)) return again;
+    await this.deps.locks.request(LOCK, async () => {
+      // Another context may have replaced the token meanwhile, and its answer is still to come.
+      if ((await this.tokens())?.accessToken === fresh) await this.lapse();
+    });
+    return again;
   }
 
   async loadUsername(): Promise<void> {

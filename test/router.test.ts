@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Request } from '../lib/messages';
+import type { PageValues } from '../lib/page-values';
 import { listener } from '../lib/router';
 import { answerer, type WorkerDeps, type WorkerSession } from '../lib/worker';
+import { WrittenText } from '../lib/written';
+import { lookupMemory, MemoryArea } from './fakes';
 
 const EXTENSION = {
   id: 'mkcmhkdbkmdahgcomfagibpelcbfande',
@@ -9,6 +12,24 @@ const EXTENSION = {
 };
 const PAGE = { id: EXTENSION.id, url: `${EXTENSION.origin}connect.html`, tab: { id: 4 } };
 const CONTENT = { id: EXTENSION.id, url: 'https://news.example/story', tab: { id: 7 } };
+
+const ITEM = '019b2f00-0000-7000-8000-000000000001';
+const STORY = 'https://news.example/story';
+const VALUES: PageValues = {
+  address: STORY,
+  canonical: null,
+  title: 'A story',
+  description: null,
+  author: null,
+  published: null,
+  image: null,
+  language: null,
+  siteName: null,
+  favicon: null,
+  selection: null,
+  article: { article: null, reason: 'empty' },
+};
+const FROM = { address: STORY, title: 'A story' };
 
 const SAMPLES: { [K in Request['kind']]: Extract<Request, { kind: K }> } = {
   status: { kind: 'status' },
@@ -19,6 +40,35 @@ const SAMPLES: { [K in Request['kind']]: Extract<Request, { kind: K }> } = {
   'change-address': { kind: 'change-address' },
   kinds: { kind: 'kinds' },
   'page-values': { kind: 'page-values', tabId: 7 },
+  lookup: { kind: 'lookup', tabId: 7, page: { address: STORY, canonical: null } },
+  'save-page': {
+    kind: 'save-page',
+    tabId: 7,
+    page: VALUES,
+    draft: { id: ITEM, note: '', tier: 'library', collection: null, tags: [], articleText: false },
+  },
+  'edit-page': {
+    kind: 'edit-page',
+    edit: {
+      id: ITEM,
+      version: 1,
+      type: 'core.bookmark',
+      change: { field: 'tier', tier: 'feed' },
+      page: VALUES,
+    },
+  },
+  bin: { kind: 'bin', tabId: 7, address: STORY, id: ITEM },
+  restore: { kind: 'restore', tabId: 7, address: STORY, ids: [ITEM] },
+  collections: { kind: 'collections' },
+  'new-collection': { kind: 'new-collection', title: 'Reading', id: ITEM },
+  tags: { kind: 'tags' },
+  'save-link': { kind: 'save-link', link: { address: `${STORY}/next`, text: null }, page: FROM },
+  'save-image': {
+    kind: 'save-image',
+    tabId: 7,
+    image: { address: `${STORY}/picture.png`, alt: null },
+    page: FROM,
+  },
 };
 const EVERY_REQUEST: Request[] = Object.values(SAMPLES);
 
@@ -57,6 +107,15 @@ describe('the worker’s messages', () => {
       const deps = {
         sync: { get: vi.fn(() => Promise.resolve({})), set: vi.fn() },
         readPage: vi.fn(() => Promise.resolve({ readable: false as const })),
+        showIcon: vi.fn(refused),
+        image: vi.fn(() => ({
+          fetch: refused,
+          inPage: refused,
+          mayReach: refused,
+          hasAccess: refused,
+        })),
+        written: new WrittenText(new MemoryArea()),
+        ...lookupMemory(),
       } satisfies WorkerDeps;
       const answer = answerer(session, deps);
       const listen = listener({ answer, ready: Promise.resolve(), extension: EXTENSION });

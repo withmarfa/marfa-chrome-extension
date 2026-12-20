@@ -1,9 +1,27 @@
 import { browser } from 'wxt/browser';
+import type { EditRequest, Edited } from './edit';
+import type { PageAddress } from './lookup';
 import type { KindView } from './mapping';
 import type { PageRead } from './page-read';
+import type { PageValues } from './page-values';
+import type { Collection, TagCount } from './pickers';
 import type { Problem } from './problems';
+import type {
+  Binned,
+  FromPage,
+  ImageTarget,
+  LinkTarget,
+  PageDraft,
+  PageSaved,
+  SavedItem,
+  SavedPage,
+} from './save';
 import type { Begin, Began, Status } from './session';
 import type { Kind } from './sources';
+
+/** What the popup's lookup answers: the saved page, filled in, when Marfa has it. */
+export type Lookup =
+  { state: 'ready'; unsupported?: true } | { state: 'saved' | 'binned'; page: SavedPage };
 
 /** What a page asks the service worker, which holds the tokens and makes every request to Marfa. */
 export type Request =
@@ -14,7 +32,17 @@ export type Request =
   | { kind: 'disconnect' }
   | { kind: 'change-address' }
   | { kind: 'kinds' }
-  | { kind: 'page-values'; tabId: number };
+  | { kind: 'page-values'; tabId: number }
+  | { kind: 'lookup'; tabId: number; page: PageAddress }
+  | { kind: 'save-page'; tabId: number; page: PageValues; draft: PageDraft }
+  | { kind: 'edit-page'; edit: EditRequest }
+  | { kind: 'bin'; tabId: number; address: string; id: string }
+  | { kind: 'restore'; tabId: number; address: string; ids: string[] }
+  | { kind: 'collections'; query?: string }
+  | { kind: 'new-collection'; title: string; id: string }
+  | { kind: 'tags' }
+  | { kind: 'save-link'; link: LinkTarget; page: FromPage; id?: string }
+  | { kind: 'save-image'; tabId: number; image: ImageTarget; page: FromPage; id?: string };
 
 export interface Answers {
   status: Status;
@@ -25,6 +53,16 @@ export interface Answers {
   'change-address': { confirmed: boolean };
   kinds: Record<Kind, KindView>;
   'page-values': PageRead;
+  lookup: Lookup;
+  'save-page': PageSaved;
+  'edit-page': Edited;
+  bin: Binned;
+  restore: SavedItem[];
+  collections: Collection[];
+  'new-collection': Collection;
+  tags: TagCount[];
+  'save-link': SavedItem;
+  'save-image': SavedItem;
 }
 
 export type Reply<K extends Request['kind']> =

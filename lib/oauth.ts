@@ -72,7 +72,8 @@ export class UnansweredError extends Error {
 const DISCOVERY_PATH = '/.well-known/oauth-authorization-server';
 const TIMEOUT_MS = 15_000;
 
-function fromMarfa(response: Response): boolean {
+/** Whether Marfa itself answered, rather than a proxy, a portal or a service in front of it. */
+export function fromMarfa(response: Response): boolean {
   return (
     response.headers.has(CONTRACT_HEADER) &&
     (response.headers.get('Content-Type') ?? '').startsWith('application/json')

@@ -1,6 +1,5 @@
 import { ContractMismatchError, type MarfaClient } from '@withmarfa/client';
 import { ProblemError, type Problem } from './problems';
-import { SignedOutError } from './session';
 
 /** What `@withmarfa/client` answers for one request. */
 export interface Answer<T> {
@@ -66,7 +65,8 @@ export function marfaOver(
       }
       const { response } = answer;
       if (response.ok) return answer.data as T;
-      if (response.status === 401) throw new SignedOutError(true);
+      // `withMarfa` throws `SignedOutError` when it lapses the sign-in; a 401 it answers kept it.
+      if (response.status === 401) throw unreachable();
       if (response.status >= 500 || BUSY.has(response.status)) throw unreachable();
       throw new RefusedError(response.status, answer.error);
     },

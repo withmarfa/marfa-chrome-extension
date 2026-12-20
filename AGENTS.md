@@ -50,7 +50,7 @@ Content scripts run inside web pages, so the service worker treats what they sen
 - `build/`: Vite plugins for the build. `defuddle-without-hosts.ts` builds Defuddle without the code that names other hosts (`lib/defuddle-extractors.ts` holds the extractors it keeps); `chrome-utf8.ts` escapes the Unicode noncharacters minifiers write out, since Chrome refuses to inject a file that holds one.
 - `assets/pages.css`: parts of Marfa's own page stylesheet, copied as they are (see its first lines). Prettier leaves it alone.
 - `public/`: copied into the build as it is. `icon/` holds the toolbar and store icons, made from the Marfa mark (flat, Sky), and `icon/saved/` the toolbar icon with its tick, for a saved page.
-- `test/`: Vitest tests. `e2e/`: the end-to-end tests against a real Marfa, of connecting, of saving and of the popup (`e2e/README.md`).
+- `test/`: Vitest tests. `e2e/`: the end-to-end tests against a real Marfa, of connecting, of saving, of the popup and of the context menu (`e2e/README.md`).
 - `scripts/`: the CI change classifier, the pull request description check and the report of a failure on `main`, each with its test.
 
 ## Connecting and signing in
@@ -78,6 +78,7 @@ pnpm test           # vitest run; builds the extension once for the bundle check
 pnpm test:e2e       # the end-to-end test of connecting against a real Marfa, after pnpm build (e2e/README.md)
 pnpm test:e2e:save  # the same for saving
 pnpm test:e2e:popup # the same for the popup
+pnpm test:e2e:menu  # the same for the context menu
 ```
 
 - `wxt.config.ts` writes the manifest. Its `key` fixes the extension ID for every install from source (README, "The extension ID"). Nobody holds the matching private key, so nothing can be packed as this ID; the Chrome Web Store will assign its own.

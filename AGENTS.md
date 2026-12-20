@@ -7,7 +7,8 @@ A Chrome extension, Manifest V3, that saves pages, links and images into the own
 These hold for every change. A change that breaks one is a defect, whatever else it does.
 
 - **Chrome only.** No Firefox, Safari or Edge build, and no code paths for them.
-- **It sends nothing anywhere except the owner's Marfa.** No telemetry, no analytics, no AI service, no font or script from a CDN, and no request to any third party. `test/sends-only-to-marfa.test.ts` builds the extension and fails when the bundle names a host it could send to (with or without its scheme, or with the host joined on at run time), when the source sends or loads a resource from anywhere but the one call allowed for it, or when the manifest asks for host access or permissions it does not need.
+- **It sends nothing about the owner anywhere but their Marfa.** No telemetry, no analytics, no AI service, and no font or script from a CDN. The only other requests are for resources the page itself names (its preview image, an image the owner saves), made at the owner's action with no credentials and no referrer, through `lib/page-fetch.ts` alone. `test/sends-only-to-marfa.test.ts` builds the extension and fails when the bundle names a host it could send to (with or without its scheme, or with the host joined on at run time), when the source sends or loads a resource from anywhere but the calls allowed for it, or when the manifest asks for host access or permissions it does not need.
+- **It reads a page only at the owner's action,** by injecting `page-metadata.js` and `page-article.js` with `chrome.scripting.executeScript` under `activeTab`. Defuddle reads the article with `parse()` alone, which reads only the page; `build/defuddle-without-hosts.ts` builds it without the extractors and lines that name another host, and stops the build when one of those lines changes.
 - **Its settings live in the extension,** in `chrome.storage.sync`, never in Marfa. Sign-in tokens live in `chrome.storage.local` only, never `sync`, and the service worker closes `local` to content scripts at every start (`setAccessLevel` with `TRUSTED_CONTEXTS`; Chrome keeps the level across restarts) and answers nothing until it has.
 - **Nothing depends on Marfa Browser or any other app.** Whatever the extension needs from Marfa, Marfa offers every app; when it lacks something, that is a change to Marfa, not a private path here.
 
@@ -36,7 +37,13 @@ Content scripts run inside web pages, so the service worker treats what they sen
   - `connect/`: the Connect page, in a tab, in the style of Marfa's own pages: connect, Sign In Again and You're connected.
   - `settings/`: Settings (`options_ui`), in the style of Marfa Browser's settings. It holds the Account section; the rest of the design's Settings comes with saving and highlighting.
   - `popup/`: opens Connect in a tab, or Settings when connected. Saving will draw its popup here.
-- `lib/`: the extension's logic, in plain modules the tests reach. `session.ts` keeps the connection and its tokens, `oauth.ts` talks to Marfa's OAuth endpoints, `connect-flow.ts` runs connecting from a page, `router.ts` decides which sender may ask the worker what, `worker.ts` says what the worker answers each request, `scopes.ts` says what the extension asks for.
+  - `page-metadata.ts` and `page-article.ts`: the scripts injected into a page to read it, built as `/page-metadata.js` and `/page-article.js`.
+- `lib/`: the extension's logic, in plain modules the tests reach.
+  - Connecting: `session.ts` keeps the connection and its tokens, `oauth.ts` talks to Marfa's OAuth endpoints, `connect-flow.ts` runs connecting from a page, `scopes.ts` says what the extension asks for and what a scope lets it write.
+  - The worker: `router.ts` decides which sender may ask the worker what, `worker.ts` says what the worker answers each request.
+  - Saving: `settings.ts` keeps each kind's settings in `chrome.storage.sync`, one key per kind; `sources.ts` lists the values a field can come from and the fields that are locked; `types.ts` resolves Marfa's types and says which suit each kind; `mapping.ts` turns a kind's settings and the page values into an item, and describes the kinds to Settings; `template.ts` renders a field's template.
+  - Reading a page: `page-read.ts` decides which pages can be read and runs the page scripts; `page-values.ts` reads a page's metadata, `article.ts` its article through Defuddle, and `dates.ts` the dates pages write; `page-fetch.ts` makes the one request for a resource the page names.
+- `build/`: Vite plugins for the build. `defuddle-without-hosts.ts` builds Defuddle without the code that names other hosts (`lib/defuddle-extractors.ts` holds the extractors it keeps); `chrome-utf8.ts` escapes the Unicode noncharacters minifiers write out, since Chrome refuses to inject a file that holds one.
 - `assets/pages.css`: parts of Marfa's own page stylesheet, copied as they are (see its first lines). Prettier leaves it alone.
 - `public/`: copied into the build as it is. `icon/` holds the toolbar and store icons, made from the Marfa mark (flat, Sky).
 - `test/`: Vitest tests. `e2e/`: the end-to-end test against a real Marfa (`e2e/README.md`).
@@ -73,6 +80,8 @@ pnpm test:e2e       # the end-to-end test against a real Marfa, after pnpm build
 
 - Unit tests in `test/` run in Node with WXT's Vitest plugin, which provides an in-memory `browser` (`@webext-core/fake-browser`), storage included. `Session` takes its storage, `fetch`, locks and clock as arguments, so its tests use `test/fakes.ts` and Node's own `navigator.locks`.
 - Keep decisions in plain functions that take what they need, so they can be tested without a browser.
+- Code that reads a `Document` is tested in jsdom: start the file with `// @vitest-environment jsdom`.
+- `test/fixtures/types.ts` holds the types Marfa ships, as `GET /types` lists them. Update it from the server's `core/marfa-rules/types/` when the client version moves.
 - After a change to connecting, signing in or the session, run `pnpm test:e2e` against a throwaway Marfa. It is not run in CI.
 
 ## CI

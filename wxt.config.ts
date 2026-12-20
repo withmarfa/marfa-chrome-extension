@@ -1,10 +1,11 @@
 import { defineConfig } from 'wxt';
+import { chromeUtf8 } from './build/chrome-utf8';
 import { DEFUDDLE_DIST, defuddleWithoutHosts } from './build/defuddle-without-hosts';
 
 export default defineConfig({
   imports: false,
   alias: { '@defuddle': DEFUDDLE_DIST },
-  vite: () => ({ plugins: [defuddleWithoutHosts()] }),
+  vite: () => ({ plugins: [defuddleWithoutHosts(), chromeUtf8()] }),
   manifestVersion: 3,
   manifest: {
     name: 'Marfa for Chrome',

@@ -4,6 +4,7 @@ import { extname, join, relative } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { escapeNoncharacters } from '../build/chrome-utf8';
 
 // Hosts that appear in the bundle as names, never as places a request goes.
 const NAMED_ONLY = new Map([['www.w3.org', 'XML and SVG namespaces']]);
@@ -166,6 +167,13 @@ describe('the built extension', () => {
   it('asks only for the permissions it uses', () => {
     const asked = (manifest.permissions ?? []) as string[];
     expect(asked.filter((permission) => !PERMISSIONS.has(permission))).toEqual([]);
+  });
+
+  it('holds no script Chrome refuses to inject for holding a Unicode noncharacter', () => {
+    const refused = [...texts]
+      .filter(([file, text]) => file.endsWith('.js') && escapeNoncharacters(text) !== text)
+      .map(([file]) => file);
+    expect(refused).toEqual([]);
   });
 
   it('opens no door for another extension or a web page', () => {

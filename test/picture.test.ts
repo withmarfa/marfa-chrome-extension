@@ -11,6 +11,7 @@ function deps(answers: Record<string, Response>): ImageDeps {
       return answer ? Promise.resolve(answer) : Promise.reject(new TypeError('failed'));
     }),
     inPage: vi.fn(() => Promise.resolve({ failed: 'unavailable' as const })),
+    mayReach: vi.fn(() => Promise.resolve(true)),
     hasAccess: vi.fn(() => Promise.resolve(false)),
   };
 }

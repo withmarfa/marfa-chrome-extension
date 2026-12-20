@@ -175,6 +175,7 @@ describe('the worker’s answers', () => {
     const image = vi.fn(() => ({
       fetch,
       inPage: vi.fn(),
+      mayReach: vi.fn(() => Promise.resolve(true)),
       hasAccess: vi.fn(),
     }));
     const answer = await answerer(session(true), { ...deps, image })({

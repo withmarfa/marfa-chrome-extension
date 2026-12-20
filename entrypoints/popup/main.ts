@@ -83,7 +83,8 @@ let busy = false;
 let problem: (Foot & { retry?: () => void }) | null = null;
 let lastSaved = new Date();
 let showSavedUntil = 0;
-let removedText: Record<string, unknown> | null = null;
+/** The last turn of the Article text switch that took text away from the item, which Undo puts back. */
+let articleUndo: { on: boolean; removed: Record<string, unknown> } | null = null;
 let activeSuggestion = 0;
 let naming = false;
 
@@ -206,12 +207,14 @@ function renderFoot(): void {
   const status = $('[data-status]', HTMLElement);
   status.hidden = !saved || problem !== null;
   status.textContent =
-    removedText !== null
-      ? 'Article text removed.'
+    articleUndo !== null
+      ? articleUndo.on
+        ? 'Article text added.'
+        : 'Article text removed.'
       : Date.now() < showSavedUntil
         ? 'Saved'
         : savedWhen(lastSaved, new Date());
-  button('undo-article').hidden = !saved || problem !== null || removedText === null;
+  button('undo-article').hidden = !saved || problem !== null || articleUndo === null;
   show('[data-saved-now]', mode.kind === 'saved-now');
   const save = button('save');
   save.hidden = !ready || problem !== null;
@@ -257,7 +260,7 @@ function toReady(inBin: SavedPage | null): void {
   mode = { kind: 'ready', inBin };
   fields = draft;
   problem = null;
-  removedText = null;
+  articleUndo = null;
   renderForm();
   renderFoot();
   keepDraft();
@@ -275,7 +278,7 @@ function toSaved(page: SavedPage, savedAt = new Date(page.savedAt)): void {
   };
   lastSaved = savedAt;
   problem = null;
-  removedText = null;
+  articleUndo = null;
   renderForm();
   renderFoot();
 }
@@ -286,7 +289,11 @@ function sendEdit(item: LiveItem, change: Change): Promise<Edited> {
 }
 
 function edited(change: Change, answer: Edited): void {
-  if (change.field === 'article') removedText = change.on ? null : (answer.removed ?? null);
+  if (change.field === 'article') {
+    const removed = answer.removed ?? {};
+    const undoing = change.restore !== undefined;
+    articleUndo = undoing || Object.keys(removed).length === 0 ? null : { on: change.on, removed };
+  }
   if (answer.tags !== undefined && mode.kind === 'saved' && !mode.edits.waiting) {
     fields.tags = answer.tags;
     renderChips();
@@ -333,6 +340,12 @@ async function save(): Promise<void> {
     const { make, draft: sent } = toSend(draft);
     if (make !== null) await ask({ kind: 'new-collection', title: make.title ?? '', id: make.id });
     const saved = await ask({ kind: 'save-page', tabId: tab.id, page: values, draft: sent });
+    if (saved.existing && saved.page.state === 'trashed') {
+      draft = { ...draft, id: uuidv7(), newCollection: null };
+      busy = false;
+      toReady(saved.page);
+      return;
+    }
     await drafts.drop(tab.id);
     draft = { ...draft, id: uuidv7(), newCollection: null };
     busy = false;
@@ -548,12 +561,12 @@ articleSwitch.addEventListener('click', () => {
 });
 
 button('undo-article').addEventListener('click', () => {
-  if (removedText === null) return;
-  const restoreText = removedText;
-  removedText = null;
-  fields.articleText = true;
+  if (articleUndo === null) return;
+  const { on, removed } = articleUndo;
+  articleUndo = null;
+  fields.articleText = !on;
   renderForm();
-  change({ field: 'article', on: true, restore: restoreText });
+  change({ field: 'article', on: !on, restore: removed });
 });
 
 tagInput.addEventListener('focus', () => {

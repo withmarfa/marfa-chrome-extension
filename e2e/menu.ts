@@ -5,31 +5,35 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { components } from '@withmarfa/client';
 import type { BrowserContext, Page, Worker } from 'playwright';
 import type { browser } from 'wxt/browser';
-import type { Answers, Reply, Request } from '../lib/messages.ts';
 import {
   approve,
   check,
+  clearPill,
+  click,
   EXTENSION_ID,
   extensionCopy,
+  itemOf,
   launch,
   listen,
+  made,
   MARFA,
   openPage,
+  pill,
   portOf,
+  readPill,
   report,
+  setKind,
+  value,
+  watch,
   workerOf,
 } from './browser.ts';
 
 declare const chrome: typeof browser;
 
-type Item = components['schemas']['Item'];
-type Node = { nodeName: string; nodeValue: string; children?: Node[]; shadowRoots?: Node[] };
-
 const SHOTS = process.env.MARFA_E2E_SCREENSHOTS ?? null;
-const ITEMS = ['marfa-for-chrome', 'save-link', 'save-image', 'save-page'];
+const ITEMS = ['marfa-for-chrome', 'highlight', 'save-link', 'save-image', 'save-page'];
 // A 1×1 PNG.
 const PIXEL = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==',
@@ -91,56 +95,6 @@ ${PARAGRAPHS}</article></body></html>`);
 const SITE = `http://127.0.0.1:${String(portOf(site))}`;
 let context: BrowserContext | undefined;
 
-async function value<R extends Request>(page: Page, request: R): Promise<Answers[R['kind']]> {
-  const reply = await page.evaluate(
-    (request) => chrome.runtime.sendMessage<unknown, Reply<R['kind']>>(request),
-    request,
-  );
-  if (reply.ok) return reply.value;
-  throw new Error(`${request.kind}: ${JSON.stringify(reply)}`);
-}
-
-async function itemOf(worker: Worker, id: string): Promise<Item> {
-  return worker.evaluate(
-    async ({ marfa, id }) => {
-      const { tokens } = await chrome.storage.local.get<{ tokens: { accessToken: string } }>(
-        'tokens',
-      );
-      const response = await fetch(`${marfa}/items/${id}`, {
-        headers: { Authorization: `Bearer ${tokens.accessToken}` },
-      });
-      return ((await response.json()) as { item: Item }).item;
-    },
-    { marfa: MARFA, id },
-  );
-}
-
-/** Notes the ID of each item the worker posts to Marfa, and each toolbar icon it sets. */
-async function watch(worker: Worker): Promise<void> {
-  await worker.evaluate((marfa) => {
-    const scope = globalThis as unknown as { made: string[]; icons: unknown[] };
-    scope.made = [];
-    scope.icons = [];
-    const original = globalThis.fetch;
-    globalThis.fetch = async (input, init) => {
-      const request = input instanceof Request ? input.clone() : new Request(input, init);
-      if (request.method === 'POST' && request.url === `${marfa}/items`) {
-        const body = (await request.json()) as { id: string };
-        scope.made.push(body.id);
-      }
-      return original(input, init);
-    };
-    const setIcon = chrome.action.setIcon.bind(chrome.action);
-    chrome.action.setIcon = (details) => {
-      scope.icons.push(details);
-      return setIcon(details);
-    };
-  }, MARFA);
-}
-
-const made = (worker: Worker) =>
-  worker.evaluate(() => (globalThis as unknown as { made: string[] }).made.slice());
-
 async function registered(worker: Worker): Promise<string[]> {
   return worker.evaluate(async (ids) => {
     const found: string[] = [];
@@ -165,85 +119,6 @@ async function registeredBecomes(worker: Worker, wanted: string[]): Promise<stri
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   return found;
-}
-
-async function setKind(worker: Worker, kind: string, enabled: boolean): Promise<void> {
-  await worker.evaluate(
-    async ({ key, enabled }) => {
-      const stored = (await chrome.storage.sync.get(key))[key] as object | undefined;
-      await chrome.storage.sync.set({ [key]: { ...stored, enabled } });
-    },
-    { key: `kind.${kind}`, enabled },
-  );
-}
-
-/** Clicks a menu item in the worker, as Chrome does once the owner chooses it. */
-async function click(worker: Worker, tabId: number, info: Record<string, unknown>): Promise<void> {
-  await worker.evaluate(
-    async ({ tabId, info }) => {
-      const tab = await chrome.tabs.get(tabId);
-      const event = chrome.contextMenus.onClicked as unknown as {
-        dispatch: (info: unknown, tab: unknown) => void;
-      };
-      event.dispatch({ editable: false, frameId: 0, pageUrl: tab.url, ...info }, tab);
-    },
-    { tabId, info },
-  );
-}
-
-/** The pill is the extension's only element on `html` itself. */
-const PILL = ':root > div';
-
-/** The pill's words, read through its closed shadow root, once it is drawn. */
-async function readPill(page: Page): Promise<string | null> {
-  const host = page.locator(PILL);
-  if (
-    !(await host.waitFor({ state: 'attached', timeout: 15_000 }).then(
-      () => true,
-      () => false,
-    ))
-  ) {
-    return null;
-  }
-  const cdp = await page.context().newCDPSession(page);
-  const { root } = (await cdp.send('DOM.getDocument', { depth: -1, pierce: true })) as {
-    root: Node;
-  };
-  await cdp.detach();
-  const find = (node: Node): Node | null => {
-    if (node.nodeName === 'DIV' && (node.shadowRoots?.length ?? 0) > 0) return node;
-    for (const child of [...(node.children ?? []), ...(node.shadowRoots ?? [])]) {
-      const found = find(child);
-      if (found) return found;
-    }
-    return null;
-  };
-  const words: string[] = [];
-  const read = (node: Node) => {
-    if (node.nodeName === 'STYLE') return;
-    if (node.nodeName === '#text' && node.nodeValue.trim()) words.push(node.nodeValue.trim());
-    for (const child of [...(node.children ?? []), ...(node.shadowRoots ?? [])]) read(child);
-  };
-  const found = find(root);
-  if (found) read(found);
-  return words.join(' / ');
-}
-
-/** The pill's words once the save is done, after any Saving…. */
-async function pill(page: Page): Promise<string | null> {
-  const until = Date.now() + 15_000;
-  let words = await readPill(page);
-  while (words === 'Saving…' && Date.now() < until) {
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    words = await readPill(page);
-  }
-  return words;
-}
-
-async function clearPill(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    document.querySelector(':root > div')?.remove();
-  });
 }
 
 /** Where the pill sits against the element the click was on: `above`, `below` or `apart`. */
@@ -311,18 +186,20 @@ try {
   let worker = await workerOf(context);
 
   check(
-    'with every kind on, the menu holds Save Link, Save Image and Save Page',
+    'with every kind on, the menu holds Highlight, Save Link, Save Image and Save Page',
     (await registeredBecomes(worker, ITEMS)).join() === ITEMS.join(),
   );
   await setKind(worker, 'link', false);
   check(
     'turning Link off takes Save Link away',
-    (await registeredBecomes(worker, ['marfa-for-chrome', 'save-image', 'save-page'])).join() ===
-      'marfa-for-chrome,save-image,save-page',
+    (
+      await registeredBecomes(worker, ['marfa-for-chrome', 'highlight', 'save-image', 'save-page'])
+    ).join() === 'marfa-for-chrome,highlight,save-image,save-page',
   );
   await setKind(worker, 'image', false);
+  await setKind(worker, 'highlight', false);
   check(
-    'turning Image off as well leaves Save Page alone',
+    'turning Image and Highlight off as well leaves Save Page alone',
     (await registeredBecomes(worker, ['marfa-for-chrome', 'save-page'])).join() ===
       'marfa-for-chrome,save-page',
   );
@@ -334,6 +211,7 @@ try {
   );
   await setKind(worker, 'link', true);
   await setKind(worker, 'image', true);
+  await setKind(worker, 'highlight', true);
   check(
     'turning them on again brings the items back',
     (await registeredBecomes(worker, ITEMS)).join() === ITEMS.join(),

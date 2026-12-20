@@ -50,7 +50,7 @@ Content scripts run inside web pages, so the service worker treats what they sen
 - `build/`: Vite plugins for the build. `defuddle-without-hosts.ts` builds Defuddle without the code that names other hosts (`lib/defuddle-extractors.ts` holds the extractors it keeps); `chrome-utf8.ts` escapes the Unicode noncharacters minifiers write out, since Chrome refuses to inject a file that holds one.
 - `assets/pages.css`: parts of Marfa's own page stylesheet, copied as they are (see its first lines). Prettier leaves it alone.
 - `public/`: copied into the build as it is. `icon/` holds the toolbar and store icons, made from the Marfa mark (flat, Sky), and `icon/saved/` the toolbar icon with its tick, for a saved page.
-- `test/`: Vitest tests. `e2e/`: the end-to-end tests against a real Marfa, of connecting, of saving, of the popup and of the context menu (`e2e/README.md`).
+- `test/`: Vitest tests. `e2e/`: the end-to-end tests against a real Marfa, of connecting, of saving, of the popup, of the context menu and of highlights (`e2e/README.md`).
 - `scripts/`: the CI change classifier, the pull request description check and the report of a failure on `main`, each with its test.
 
 ## Connecting and signing in
@@ -69,16 +69,17 @@ Content scripts run inside web pages, so the service worker treats what they sen
 
 ```sh
 pnpm install
-pnpm dev            # development build with reload, in .output/chrome-mv3-dev
-pnpm build          # .output/chrome-mv3, which Chrome loads unpacked
-pnpm typecheck      # tsc
-pnpm lint           # ESLint
-pnpm format:check   # Prettier
-pnpm test           # vitest run; builds the extension once for the bundle check
-pnpm test:e2e       # the end-to-end test of connecting against a real Marfa, after pnpm build (e2e/README.md)
-pnpm test:e2e:save  # the same for saving
-pnpm test:e2e:popup # the same for the popup
-pnpm test:e2e:menu  # the same for the context menu
+pnpm dev                # development build with reload, in .output/chrome-mv3-dev
+pnpm build              # .output/chrome-mv3, which Chrome loads unpacked
+pnpm typecheck          # tsc
+pnpm lint               # ESLint
+pnpm format:check       # Prettier
+pnpm test               # vitest run; builds the extension once for the bundle check
+pnpm test:e2e           # the end-to-end test of connecting against a real Marfa, after pnpm build (e2e/README.md)
+pnpm test:e2e:save      # the same for saving
+pnpm test:e2e:popup     # the same for the popup
+pnpm test:e2e:menu      # the same for the context menu
+pnpm test:e2e:highlight # the same for highlights
 ```
 
 - `wxt.config.ts` writes the manifest. Its `key` fixes the extension ID for every install from source (README, "The extension ID"). Nobody holds the matching private key, so nothing can be packed as this ID; the Chrome Web Store will assign its own.
@@ -90,7 +91,7 @@ pnpm test:e2e:menu  # the same for the context menu
 - Keep decisions in plain functions that take what they need, so they can be tested without a browser.
 - Code that reads a `Document` is tested in jsdom: start the file with `// @vitest-environment jsdom`.
 - `test/fixtures/types.ts` is a real `GET /types` from a test Marfa at the client's version, with a plugin's types included and `description` and `guidance` left out. Regenerate it the same way when the client version moves.
-- After a change to connecting, signing in or the session, run `pnpm test:e2e` against a throwaway Marfa, and after a change to saving, `pnpm test:e2e:save`, after a change to the popup, `pnpm test:e2e:popup`, and after a change to the context menu, `pnpm test:e2e:menu`. None runs in CI.
+- After a change to connecting, signing in or the session, run `pnpm test:e2e` against a throwaway Marfa, and after a change to saving, `pnpm test:e2e:save`, after a change to the popup, `pnpm test:e2e:popup`, after a change to the context menu, `pnpm test:e2e:menu`, and after a change to highlights, `pnpm test:e2e:highlight`. None runs in CI.
 
 ## CI
 

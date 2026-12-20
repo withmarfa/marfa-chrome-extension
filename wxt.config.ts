@@ -12,7 +12,7 @@ export default defineConfig({
     description: 'Save pages, links and images to your own Marfa, and highlight on any page.',
     // Chrome 140 is the first to accept `storage.local.setAccessLevel`, which keeps the tokens from content scripts.
     minimum_chrome_version: '140',
-    permissions: ['storage', 'identity', 'activeTab', 'scripting'],
+    permissions: ['storage', 'identity', 'activeTab', 'scripting', 'contextMenus'],
     optional_host_permissions: ['<all_urls>'],
     options_ui: { page: 'settings.html', open_in_tab: true },
     commands: {

@@ -9,7 +9,7 @@ import { escapeNoncharacters } from '../build/chrome-utf8';
 // Hosts that appear in the bundle as names, never as places a request goes.
 const NAMED_ONLY = new Map([['www.w3.org', 'XML and SVG namespaces']]);
 
-const PERMISSIONS = new Set(['storage', 'identity', 'activeTab', 'scripting']);
+const PERMISSIONS = new Set(['storage', 'identity', 'activeTab', 'scripting', 'contextMenus']);
 
 const ADDRESS = /\b(?:https?|wss?|ftp):\/\/([a-z0-9.-]+)/gi;
 // Anchored on what opens a string, a template or a CSS url(), so a comment or a regex is not taken for one.

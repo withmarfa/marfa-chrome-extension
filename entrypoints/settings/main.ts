@@ -60,8 +60,9 @@ button('change-address').addEventListener('click', (event) => {
   void (async () => {
     try {
       const before = await ask({ kind: 'status' });
-      await ask({ kind: 'change-address' });
+      const { confirmed } = await ask({ kind: 'change-address' });
       if (before.state !== 'none') await pageDeps.removeAccess(before.origin);
+      if (!confirmed) note.textContent = disconnectedNote(false);
       await browser.tabs.create({ url: browser.runtime.getURL('/connect.html') });
     } finally {
       control.disabled = false;

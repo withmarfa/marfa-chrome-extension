@@ -17,7 +17,7 @@ export interface Answers {
   finish: Status;
   'refresh-profile': Status;
   disconnect: { confirmed: boolean };
-  'change-address': null;
+  'change-address': { confirmed: boolean };
 }
 
 export type Reply<K extends Request['kind']> =

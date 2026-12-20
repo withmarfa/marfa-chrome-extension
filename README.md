@@ -45,7 +45,7 @@ To highlight on any page, the extension needs access to all sites. Click **Allow
 
 To disconnect, open Settings (right-click the icon, then **Options**) and click **Disconnect**. Your Marfa stops letting the extension in. If your Marfa doesn't confirm it, Settings says so: remove Marfa for Chrome from your Marfa's apps too.
 
-If your Marfa moves to a new address, open Settings and click **Change Address…**. The extension signs out of the old address and opens the Connect page, where you enter the new one.
+If your Marfa moves to a new address, open Settings and click **Change Address…**. The extension signs out of the old address and opens the Connect page, where you enter the new one. If the old address doesn't confirm the sign-out, Settings says so: remove Marfa for Chrome from the apps of your Marfa at that address too.
 
 ### What the extension asks your Marfa for
 

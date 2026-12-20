@@ -68,7 +68,7 @@ function mayReach(address: URL, tabAddress: string): boolean {
 
 /**
  * The one request the extension makes outside the owner's Marfa: for an image the page itself names, such as its
- * preview image or an image the owner saves, at the owner's action. It reaches this computer or the local network
+ * preview image, its icon or an image the owner saves, at the owner's action. It reaches this computer or the local network
  * only from a tab that is on it itself, and answers only an image.
  */
 export async function fetchPageResource(address: string, tabAddress: string): Promise<Response> {

@@ -1,11 +1,13 @@
 import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import { originPattern } from '../lib/address';
-import type { Answers, Reply, Request } from '../lib/messages';
-import { ProblemError } from '../lib/problems';
-import { Session, SignedOutError } from '../lib/session';
+import type { Answers, Request } from '../lib/messages';
+import { listener } from '../lib/router';
+import { Session } from '../lib/session';
 
 export default defineBackground(() => {
+  // Content scripts can read `storage.local` unless told otherwise; Chrome keeps the level across restarts.
+  const ready = browser.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
   const session = new Session({
     fetch: (input, init) => globalThis.fetch(input, init),
     local: browser.storage.local,
@@ -29,23 +31,17 @@ export default defineBackground(() => {
         return session.status();
       case 'disconnect':
         return { confirmed: await session.disconnect() };
+      case 'change-address':
+        await session.disconnect({ forgetAddress: true });
+        return null;
     }
   }
 
-  browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (!sender.url?.startsWith(browser.runtime.getURL('/'))) return false;
-    answer(message as Request).then(
-      (value) => {
-        sendResponse({ ok: true, value } satisfies Reply<Request['kind']>);
-      },
-      (error: unknown) => {
-        sendResponse({
-          ok: false,
-          problem: error instanceof ProblemError ? error.problem : null,
-          signedOut: error instanceof SignedOutError,
-        } satisfies Reply<Request['kind']>);
-      },
-    );
-    return true;
-  });
+  browser.runtime.onMessage.addListener(
+    listener({
+      answer,
+      ready,
+      extension: { id: browser.runtime.id, origin: browser.runtime.getURL('/') },
+    }),
+  );
 });

@@ -8,7 +8,8 @@ export type Request =
   | { kind: 'begin'; begin: Begin }
   | { kind: 'finish'; answer: string | null }
   | { kind: 'refresh-profile' }
-  | { kind: 'disconnect' };
+  | { kind: 'disconnect' }
+  | { kind: 'change-address' };
 
 export interface Answers {
   status: Status;
@@ -16,6 +17,7 @@ export interface Answers {
   finish: Status;
   'refresh-profile': Status;
   disconnect: { confirmed: boolean };
+  'change-address': null;
 }
 
 export type Reply<K extends Request['kind']> =

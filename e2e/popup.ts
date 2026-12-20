@@ -169,6 +169,18 @@ async function purge(id: string): Promise<void> {
   await send(`/items/${id}/purge`);
 }
 
+/** Asks `read` until `done` holds of its answer, or ten seconds pass, and gives the last answer. */
+async function eventually<T>(read: () => Promise<T>, done: (value: T) => boolean): Promise<T> {
+  let value = await read();
+  for (let waited = 0; !done(value) && waited < 10_000; waited += 250) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    value = await read();
+  }
+  return value;
+}
+
+const savedPage = (found: Answers['lookup']) => (found.state === 'saved' ? found.page : null);
+
 const made = new Set<string>();
 
 try {
@@ -365,6 +377,66 @@ try {
       (await page.locator('[data-article]').getAttribute('aria-checked')) === 'true',
     JSON.stringify(now),
   );
+  const remembered = await worker.evaluate(
+    async () => (await chrome.storage.sync.get('articleText')).articleText,
+  );
+  check(
+    'Undo remembers the Article text choice it puts back',
+    remembered === true,
+    String(remembered),
+  );
+
+  await page.click('[data-tag-input]');
+  await page.keyboard.type('blur-e2e');
+  await page.click('[data-title]');
+  now = await eventually(
+    () => lookup(opener, storyTab, '/story'),
+    (found) => savedPage(found)?.tags.includes('blur-e2e') === true,
+  );
+  check(
+    'a tag typed without Return or a comma is saved when the tag field loses focus',
+    savedPage(now)?.tags.includes('blur-e2e') === true &&
+      (await page.locator('.chip [data-chip-text]').allInnerTexts()).includes('blur-e2e'),
+    JSON.stringify(now),
+  );
+
+  await page.click('[data-article]');
+  await page.locator('[data-action="undo-article"]:not([hidden])').waitFor();
+  await page.close();
+  page = await popup(context, storyTab);
+  await saved(page);
+  await page.click('[data-article]');
+  await page.click('[data-tag-input]');
+  await page.keyboard.type('closing-e2e,');
+  await page.close();
+  now = await eventually(
+    () => lookup(opener, storyTab, '/story'),
+    (found) =>
+      savedPage(found)?.articleText === true &&
+      savedPage(found)?.tags.includes('closing-e2e') === true,
+  );
+  check(
+    'Article text on and a tag added at once both reach Marfa when the popup closes at once',
+    savedPage(now)?.articleText === true && savedPage(now)?.tags.includes('closing-e2e') === true,
+    JSON.stringify(now),
+  );
+
+  page = await popup(context, storyTab);
+  await saved(page);
+  await page.click('[data-note]');
+  await page.keyboard.type(' Closed fast.');
+  await page.close();
+  now = await eventually(
+    () => lookup(opener, storyTab, '/story'),
+    (found) => savedPage(found)?.note.endsWith('Closed fast.') === true,
+  );
+  check(
+    'a note typed just before the popup closes reaches Marfa',
+    savedPage(now)?.note.endsWith('Closed fast.') === true,
+    JSON.stringify(now),
+  );
+  page = await popup(context, storyTab);
+  await saved(page);
 
   const height = (await page.locator('[data-popup]').boundingBox())?.height ?? 0;
   await page.click('[data-action="bin"]');
@@ -380,6 +452,29 @@ try {
   await saved(page);
   now = await lookup(opener, storyTab, '/story');
   check('Undo brings the page back', now.state === 'saved' && now.page.id === firstId);
+
+  await context.setOffline(true);
+  await page.click('[data-action="bin"]');
+  const binRefused = await page
+    .locator('[data-problem]:not([hidden])')
+    .waitFor({ timeout: 15_000 })
+    .then(() => true)
+    .catch(() => false);
+  check(
+    'Move to Bin refused offers Try Again, ready to press',
+    binRefused && (await page.locator('[data-action="problem"]').isEnabled()),
+  );
+  await context.setOffline(false);
+  if (binRefused) {
+    await page.click('[data-action="problem"]');
+    await page.locator('[data-binned]:not([hidden])').waitFor();
+    check(
+      'Try Again moves the page to the Bin',
+      (await lookup(opener, storyTab, '/story')).state === 'binned',
+    );
+    await page.click('[data-action="undo-bin"]');
+    await saved(page);
+  }
 
   await page.click('[data-action="bin"]');
   await page.locator('[data-binned]:not([hidden])').waitFor();
@@ -473,6 +568,44 @@ try {
     if (now.state === 'saved') made.add(now.page.id);
     check('Try Again saves the page', now.state === 'saved');
   }
+  await page.close();
+
+  await plain.goto(`${SITE}/plain-typing`);
+  const typingTab = await tabOf(opener, '/plain-typing');
+  let held = 0;
+  await context.route(`${MARFA}/items`, async (route) => {
+    if (route.request().method() === 'POST') {
+      held++;
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+    }
+    await route.continue();
+  });
+  page = await popup(context, typingTab);
+  await ready(page);
+  await page.fill('[data-note]', 'Before Save');
+  await page.click('[data-action="save"]');
+  await page.locator('[data-save-label]', { hasText: 'Saving…' }).waitFor();
+  await page.fill('[data-note]', 'Typed while saving');
+  await page.selectOption('[data-tier]', 'feed');
+  await saved(page);
+  const typed = [
+    await page.inputValue('[data-note]'),
+    await page.locator('[data-tier-label]').innerText(),
+  ];
+  now = await eventually(
+    () => lookup(opener, typingTab, '/plain-typing'),
+    (found) => savedPage(found)?.note === 'Typed while saving' && savedPage(found)?.tier === 'feed',
+  );
+  if (now.state === 'saved') made.add(now.page.id);
+  check(
+    'what is typed while saving stays in the form and reaches Marfa',
+    held > 0 &&
+      typed.join() === 'Typed while saving,Feed' &&
+      savedPage(now)?.note === 'Typed while saving' &&
+      savedPage(now)?.tier === 'feed',
+    JSON.stringify({ held, typed, now }),
+  );
+  await context.unrouteAll();
   await page.close();
 
   await plain.goto(`${SITE}/plain-two`);

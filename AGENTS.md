@@ -36,18 +36,19 @@ Content scripts run inside web pages, so the service worker treats what they sen
   - `background.ts`: the service worker. It holds the one `Session` and answers the pages' messages (`lib/messages.ts`, through `lib/router.ts`, with the answers in `lib/worker.ts`).
   - `connect/`: the Connect page, in a tab, in the style of Marfa's own pages: connect, Sign In Again and You're connected.
   - `settings/`: Settings (`options_ui`), in the style of Marfa Browser's settings. It holds the Account section; the rest of the design's Settings comes with saving and highlighting.
-  - `popup/`: opens Connect in a tab, or Settings when connected. Saving will draw its popup here.
+  - `popup/`: the popup that saves the tab's page and edits it once saved, opened by the toolbar button and ⇧⌘S. It opens Connect in a tab when no Marfa is connected. Every write is a message to the worker.
   - `page-metadata.ts` and `page-article.ts`: the scripts injected into a page to read it, built as `/page-metadata.js` and `/page-article.js`.
 - `lib/`: the extension's logic, in plain modules the tests reach.
   - Connecting: `session.ts` keeps the connection and its tokens, `oauth.ts` talks to Marfa's OAuth endpoints, `connect-flow.ts` runs connecting from a page, `scopes.ts` says what the extension asks for and what a scope lets it write.
   - The worker: `router.ts` decides which sender may ask the worker what, `worker.ts` says what the worker answers each request, `keep-alive.ts` keeps the worker running until an answer is done, for up to five minutes (Chrome stops it after 30 seconds once no page awaits the reply, as after the popup closes, and after five minutes on one request), `marfa.ts` sends one request to the owner's Marfa and reads a refusal as a problem (`problems.ts`), and a 401 as a lapsed sign-in only when `Session` lapsed it.
   - Writing: `lookup.ts` finds a page by its addresses across the types pages were saved as (`types-used.ts`, which also remembers for the browser session the types a Marfa lacks); `save.ts` saves a page, a link or an image, reads a saved page, and moves it to the Bin and back; `edit.ts` changes one field of a saved page, one write at a time for each item (`serial.ts`), reading again after a version conflict; `retype.ts` turns Article text on or off as a change of type, and clears the text only while it is exactly what `written.ts` recorded the extension writing (a SHA-256 digest for each of the newest 1,000 items, in `chrome.storage.local`, so never synced), leaving any other text as the owner's; `image.ts` gets an image's bytes; `pickers.ts` lists collections and tags; `icon.ts` keeps each tab's toolbar icon; `uuid.ts` makes the IDs a save sends, so sending again can't make a second item.
   - Saving: `settings.ts` keeps each kind's settings in `chrome.storage.sync`, one key per kind; `sources.ts` lists the values a field can come from and the fields that are locked; `types.ts` resolves Marfa's types and says which suit each kind; `mapping.ts` turns a kind's settings and the page values into an item, and describes the kinds to Settings; `template.ts` renders a field's template.
+  - The popup: `draft.ts` keeps each tab's unsaved form in `chrome.storage.session`; `live-edit.ts` sends a saved page's edits one field at a time and keeps a failed one for Try Again; `refusal.ts` turns a problem into the foot's words and button; `keys.ts` says when Return saves; `tags.ts` suggests the owner's tags; `saved-when.ts` says when the page was saved; `auto-close.ts` closes the popup after Save unless the owner moves; `picture.ts` gets the header picture's bytes through the worker.
   - Reading a page: `page-read.ts` decides which pages can be read and runs the page scripts; `page-values.ts` reads a page's metadata, `article.ts` its article through Defuddle, and `dates.ts` the dates pages write; `page-fetch.ts` makes the one request for an image the page names, from the worker or inside the page.
 - `build/`: Vite plugins for the build. `defuddle-without-hosts.ts` builds Defuddle without the code that names other hosts (`lib/defuddle-extractors.ts` holds the extractors it keeps); `chrome-utf8.ts` escapes the Unicode noncharacters minifiers write out, since Chrome refuses to inject a file that holds one.
 - `assets/pages.css`: parts of Marfa's own page stylesheet, copied as they are (see its first lines). Prettier leaves it alone.
 - `public/`: copied into the build as it is. `icon/` holds the toolbar and store icons, made from the Marfa mark (flat, Sky), and `icon/saved/` the toolbar icon with its tick, for a saved page.
-- `test/`: Vitest tests. `e2e/`: the end-to-end tests against a real Marfa, of connecting and of saving (`e2e/README.md`).
+- `test/`: Vitest tests. `e2e/`: the end-to-end tests against a real Marfa, of connecting, of saving and of the popup (`e2e/README.md`).
 - `scripts/`: the CI change classifier, the pull request description check and the report of a failure on `main`, each with its test.
 
 ## Connecting and signing in
@@ -73,6 +74,7 @@ pnpm format:check   # Prettier
 pnpm test           # vitest run; builds the extension once for the bundle check
 pnpm test:e2e       # the end-to-end test of connecting against a real Marfa, after pnpm build (e2e/README.md)
 pnpm test:e2e:save  # the same for saving
+pnpm test:e2e:popup # the same for the popup
 ```
 
 - `wxt.config.ts` writes the manifest. Its `key` fixes the extension ID for every install from source (README, "The extension ID"). Nobody holds the matching private key, so nothing can be packed as this ID; the Chrome Web Store will assign its own.
@@ -84,7 +86,7 @@ pnpm test:e2e:save  # the same for saving
 - Keep decisions in plain functions that take what they need, so they can be tested without a browser.
 - Code that reads a `Document` is tested in jsdom: start the file with `// @vitest-environment jsdom`.
 - `test/fixtures/types.ts` is a real `GET /types` from a test Marfa at the client's version, with a plugin's types included and `description` and `guidance` left out. Regenerate it the same way when the client version moves.
-- After a change to connecting, signing in or the session, run `pnpm test:e2e` against a throwaway Marfa, and after a change to saving, `pnpm test:e2e:save`. Neither runs in CI.
+- After a change to connecting, signing in or the session, run `pnpm test:e2e` against a throwaway Marfa, and after a change to saving, `pnpm test:e2e:save`, and after a change to the popup, `pnpm test:e2e:popup`. None runs in CI.
 
 ## CI
 

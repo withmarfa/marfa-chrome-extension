@@ -21,11 +21,22 @@
 - Save Image for an image on the page's own site, in a `data:` address, and on a site only the page may read; and refusing an SVG and a response that isn't an image;
 - Disconnect at the end, which revokes the app.
 
-Neither runs in CI, because each needs a Marfa to sign in to.
+`popup.ts` drives the popup, opened as `popup.html?tab=<id>` in a tab of its own, since a test can't open Chrome's own popup. It checks:
+
+- the toolbar shortcut, and opening Connect when no Marfa is connected;
+- a page it can't save, and a page with no picture and no article;
+- the Ready form: the page's picture and word count, tags and their suggestions, and New Collection;
+- the draft kept for the tab, restored on reopening, and dropped when the tab goes to another page;
+- ⌘↩, which saves once and closes the popup, and moving the pointer, which keeps it open;
+- the saved page with its live edits, Article text and Undo, Move to Bin and Undo, and a page only in the Bin with Restore, after which Save makes a new item;
+- a page deleted elsewhere going back to Ready (with `MARFA_E2E_ADMIN_KEY`), an unreachable Marfa with Try Again, and a lapsed sign-in with Sign In Again;
+- Disconnect at the end, which revokes the app.
+
+None runs in CI, because each needs a Marfa to sign in to.
 
 ## Run it
 
-Use a throwaway Marfa, never one that holds data you keep. Each test connects, approves and disconnects as its owner, and registers an app called Marfa for Chrome each time it runs. `save.ts` also leaves the items it made in the Bin. A run that stops part-way can leave the app approved; revoke it with `marfa apps revoke`.
+Use a throwaway Marfa, never one that holds data you keep. Each test connects, approves and disconnects as its owner, and registers an app called Marfa for Chrome each time it runs. `save.ts` and `popup.ts` also leave the items they made in the Bin. A run that stops part-way can leave the app approved; revoke it with `marfa apps revoke`.
 
 1. Install Playwright's Chromium once:
 
@@ -40,12 +51,12 @@ Use a throwaway Marfa, never one that holds data you keep. Each test connects, a
    MARFA_E2E_URL=https://marfa.example.com MARFA_E2E_USERNAME=owner MARFA_E2E_PASSWORD=… pnpm test:e2e
    ```
 
-   Run `pnpm test:e2e:save` the same way for the saving test.
+   Run `pnpm test:e2e:save` and `pnpm test:e2e:popup` the same way for the saving and popup tests.
 
 The Marfa must be reachable over `https` from this computer, and its owner must sign in with a password.
 
-- `MARFA_E2E_ADMIN_KEY=<key>`, a key with `grants.manage`, also checks that Marfa lists one Marfa for Chrome after Sign In Again is closed and signed in again. Start with no Marfa for Chrome approved (`marfa apps list`).
-- `MARFA_E2E_SCREENSHOTS=<folder>` saves screenshots of the Connect, Connected, Sign In Again and Settings pages there.
+- `MARFA_E2E_ADMIN_KEY=<key>`, a key with `grants.manage`, also checks that Marfa lists one Marfa for Chrome after Sign In Again is closed and signed in again. Start with no Marfa for Chrome approved (`marfa apps list`). In `popup.ts`, a key that can also purge items checks a page deleted elsewhere.
+- `MARFA_E2E_SCREENSHOTS=<folder>` saves screenshots of the Connect, Connected, Sign In Again and Settings pages there, and from `popup.ts` the popup's states, light and dark, named after the design's frames.
 - `MARFA_E2E_HEADED=1` shows the browser.
 
 ## What it can't check

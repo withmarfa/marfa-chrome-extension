@@ -3,6 +3,7 @@ import { defineBackground } from 'wxt/utils/define-background';
 import { originPattern } from '../lib/address';
 import { iconPath, TabIcons } from '../lib/icon';
 import { MOST_IMAGE_BYTES } from '../lib/image';
+import { keptAlive } from '../lib/keep-alive';
 import type { Features } from '../lib/lookup';
 import { fetchInPage, fetchPageResource, mayFetchInPage } from '../lib/page-fetch';
 import { canReadPage, readPage } from '../lib/page-read';
@@ -52,43 +53,48 @@ export default defineBackground(() => {
     icons.closed(tabId);
   });
 
+  const answer = answerer(session, {
+    sync,
+    features,
+    unknownTypes,
+    showIcon: (tabId, address, state) => icons.show(tabId, address, state),
+    image: (tabId) => ({
+      fetch: async (address) =>
+        fetchPageResource(address, (await browser.tabs.get(tabId)).url ?? ''),
+      inPage: async (address) => {
+        const [frame] = await browser.scripting.executeScript({
+          target: { tabId },
+          func: fetchInPage,
+          args: [address, MOST_IMAGE_BYTES],
+        });
+        return frame?.result ?? { failed: 'unavailable' };
+      },
+      mayReach: async (address) =>
+        mayFetchInPage(address, (await browser.tabs.get(tabId)).url ?? ''),
+      hasAccess: (address) =>
+        browser.permissions.contains({ origins: [originPattern(new URL(address).origin)] }),
+    }),
+    readPage: async (tabId) => {
+      const tab = await browser.tabs.get(tabId);
+      if (!canReadPage(tab.url)) return { readable: false };
+      return readPage(tabId, {
+        execute: async (target, file) => {
+          const [frame] = await browser.scripting.executeScript({
+            target: { tabId: target },
+            files: [file],
+          });
+          return frame?.result;
+        },
+      });
+    },
+  });
   browser.runtime.onMessage.addListener(
     listener({
-      answer: answerer(session, {
-        sync,
-        features,
-        unknownTypes,
-        showIcon: (tabId, address, state) => icons.show(tabId, address, state),
-        image: (tabId) => ({
-          fetch: async (address) =>
-            fetchPageResource(address, (await browser.tabs.get(tabId)).url ?? ''),
-          inPage: async (address) => {
-            const [frame] = await browser.scripting.executeScript({
-              target: { tabId },
-              func: fetchInPage,
-              args: [address, MOST_IMAGE_BYTES],
-            });
-            return frame?.result ?? { failed: 'unavailable' };
-          },
-          mayReach: async (address) =>
-            mayFetchInPage(address, (await browser.tabs.get(tabId)).url ?? ''),
-          hasAccess: (address) =>
-            browser.permissions.contains({ origins: [originPattern(new URL(address).origin)] }),
-        }),
-        readPage: async (tabId) => {
-          const tab = await browser.tabs.get(tabId);
-          if (!canReadPage(tab.url)) return { readable: false };
-          return readPage(tabId, {
-            execute: async (target, file) => {
-              const [frame] = await browser.scripting.executeScript({
-                target: { tabId: target },
-                files: [file],
-              });
-              return frame?.result;
-            },
-          });
-        },
-      }),
+      answer: (request) =>
+        keptAlive(
+          () => answer(request),
+          () => browser.runtime.getPlatformInfo(),
+        ),
       ready,
       extension: { id: browser.runtime.id, origin: browser.runtime.getURL('/') },
     }),

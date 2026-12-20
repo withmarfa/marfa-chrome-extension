@@ -43,7 +43,7 @@ Every install from source has the same extension ID, `mkcmhkdbkmdahgcomfagibpelc
 
 To highlight on any page, the extension needs access to all sites. Click **Allow** on the page that says you're connected, or later in Settings. Without it, the extension reaches a page only after you click its icon.
 
-To disconnect, open Settings (right-click the icon, then **Options**) and click **Disconnect**. Your Marfa stops letting the extension in.
+To disconnect, open Settings (right-click the icon, then **Options**) and click **Disconnect**. Your Marfa stops letting the extension in. If your Marfa doesn't confirm it, Settings says so: remove Marfa for Chrome from your Marfa's apps too.
 
 ### What the extension asks your Marfa for
 

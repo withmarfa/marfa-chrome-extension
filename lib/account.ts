@@ -7,5 +7,5 @@ export function initialOf(name: string): string {
 export function disconnectedNote(confirmed: boolean): string {
   return confirmed
     ? 'Disconnected. Your Marfa no longer lets Marfa for Chrome in.'
-    : 'Disconnected from this browser. Your Marfa couldn’t be reached, so remove Marfa for Chrome from its apps too.';
+    : 'Disconnected from this browser. Your Marfa didn’t confirm it, so remove Marfa for Chrome from its apps too.';
 }

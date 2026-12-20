@@ -7,7 +7,7 @@ A Chrome extension, Manifest V3, that saves pages, links and images into the own
 These hold for every change. A change that breaks one is a defect, whatever else it does.
 
 - **Chrome only.** No Firefox, Safari or Edge build, and no code paths for them.
-- **It sends nothing anywhere except the owner's Marfa.** No telemetry, no analytics, no AI service, no font or script from a CDN, and no request to any third party. `test/sends-only-to-marfa.test.ts` builds the extension and fails when the bundle names a host it could send to, or when the manifest asks for host access or permissions it does not need.
+- **It sends nothing anywhere except the owner's Marfa.** No telemetry, no analytics, no AI service, no font or script from a CDN, and no request to any third party. `test/sends-only-to-marfa.test.ts` builds the extension and fails when the bundle names a host it could send to (with or without its scheme, or with the host joined on at run time), when the source sends or loads a resource from anywhere but the one call allowed for it, or when the manifest asks for host access or permissions it does not need.
 - **Its settings live in the extension,** in `chrome.storage.sync`, never in Marfa. Sign-in tokens live in `chrome.storage.local` only, never `sync`.
 - **Nothing depends on Marfa Browser or any other app.** Whatever the extension needs from Marfa, Marfa offers every app; when it lacks something, that is a change to Marfa, not a private path here.
 
@@ -25,7 +25,7 @@ These hold for every change. A change that breaks one is a defect, whatever else
 - `entrypoints/`: what WXT builds into the extension. `background.ts` is the service worker.
 - `public/`: copied into the build as it is. `icon/` holds the toolbar and store icons, made from the Marfa mark (flat, Sky).
 - `test/`: Vitest tests.
-- `scripts/`: the CI change classifier and the pull request description check, each with its test.
+- `scripts/`: the CI change classifier, the pull request description check and the report of a failure on `main`, each with its test.
 
 ## Commands
 
@@ -54,6 +54,7 @@ pnpm test           # vitest run; builds the extension once for the bundle check
 - To rerun a failing step locally, run the same `pnpm` command.
 - A run that Dependabot starts on a pull request is held: its jobs are skipped, so the required `Full CI` is never reported. To run it, use `gh pr ready --undo <n> && gh pr ready <n>`, or push to the branch. A new job that a pull request can start needs the same condition.
 - `codeql.yml` analyzes the code and the workflows on ready pull requests, on `main` and weekly. It is not a required check: wait for it to finish green before merging a code change.
+- A failed run on `main`, of either workflow, opens the issue "Main build failed" or comments on it (`scripts/report-main.sh`); the next passing run closes it once the other workflow's last run on `main` is not red. Fix `main` forward.
 
 ## Comments
 

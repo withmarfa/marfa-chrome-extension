@@ -2,7 +2,7 @@
 // by several pages, asking for one more type, a lapsed sign-in, Disconnect and the problems the Connect page
 // names. Run `pnpm build`, then `pnpm test:e2e` with MARFA_E2E_URL, MARFA_E2E_USERNAME and MARFA_E2E_PASSWORD
 // set for a throwaway Marfa whose owner signs in with a password (e2e/README.md).
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page, Worker, BrowserContext } from 'playwright';
@@ -41,6 +41,37 @@ const PROBE = {
     (items) => { document.title = 'read ' + JSON.stringify(items); },
     (error) => { document.title = 'refused ' + error.message; });`,
 };
+
+// A copy granted `hosts` at install and then asking for them only as optional, so they stay active as a grant
+// at run time would. Chrome counts them as never granted at run time, though, so asking again for one that was
+// removed would show a prompt, which a test can't answer.
+async function grantedThenOptional(folder: string, hosts: string[]): Promise<BrowserContext> {
+  const extension = await extensionCopy(join(folder, 'extension'), hosts);
+  const profile = join(folder, 'profile');
+  const installing = await launch(profile, extension);
+  await workerOf(installing);
+  await installing.close();
+  const manifestPath = join(extension, 'manifest.json');
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as Record<string, unknown>;
+  delete manifest.host_permissions;
+  await writeFile(manifestPath, JSON.stringify(manifest));
+  const context = await launch(profile, extension);
+  await workerOf(context);
+  return context;
+}
+
+async function activeOrigins(page: Page): Promise<string[]> {
+  return page.evaluate(async () => (await chrome.permissions.getAll()).origins ?? []);
+}
+
+async function connectIn(context: BrowserContext): Promise<Page> {
+  const page = await openPage(context, 'connect.html');
+  await page.locator('#connect:not([hidden])').waitFor();
+  await page.fill('#address', new URL(MARFA).host);
+  await approve(context, () => page.click('#connect button[type=submit]'), { mayPass: true });
+  await page.locator('#connected:not([hidden])').waitFor({ timeout: 20_000 });
+  return page;
+}
 
 async function stored(worker: Worker): Promise<Stored> {
   return worker.evaluate(() => chrome.storage.local.get<Stored>(null));
@@ -478,6 +509,83 @@ try {
   await allSettings.locator('[data-all-sites] [role=switch][aria-checked=true]').waitFor();
   check('Settings shows access to all sites when Chrome has granted it', true);
   await shot(allSettings, '20-settings-all-sites');
+  await context.close();
+
+  const marfaPattern = `${MARFA}/*`;
+  context = await grantedThenOptional(join(root, 'all-off'), [marfaPattern, '<all_urls>']);
+  await connectIn(context);
+  const offSettings = await openPage(context, 'settings.html');
+  await offSettings.locator('[data-all-sites] [role=switch][aria-checked=true]').waitFor();
+  await offSettings.locator('[data-signed]:not([hidden])').waitFor();
+  // Chrome grants the Marfa's address again without a prompt, as the extension removed it itself. This copy's
+  // grant came at install, so Chrome would prompt instead, and the request is answered here as Chrome would.
+  await offSettings.evaluate(() => {
+    const asked: unknown[] = [];
+    Object.assign(window, { asked });
+    chrome.permissions.request = (permissions) => {
+      asked.push(permissions.origins);
+      return Promise.resolve(true);
+    };
+  });
+  await offSettings.click('[data-all-sites] [role=switch]');
+  await offSettings.locator('[data-all-sites] [role=switch][aria-checked=false]').waitFor();
+  const afterOff = await activeOrigins(offSettings);
+  check(
+    'turning off access to all sites removes the Marfa address’s access in Chrome too',
+    !afterOff.includes('<all_urls>') && !afterOff.includes(marfaPattern),
+    JSON.stringify(afterOff),
+  );
+  const askedAgain = await offSettings.evaluate(
+    () => (window as unknown as { asked: unknown[] }).asked,
+  );
+  check(
+    'so the same click asks for the Marfa address again',
+    JSON.stringify(askedAgain) === JSON.stringify([[marfaPattern]]),
+    JSON.stringify(askedAgain),
+  );
+  const offState = await stored(await workerOf(context));
+  await postForm('/oauth/revoke', {
+    token: offState.tokens?.refreshToken ?? '',
+    client_id: offState.connection?.clientId ?? '',
+  });
+  await context.close();
+
+  context = await grantedThenOptional(join(root, 'all-kept'), [marfaPattern, '<all_urls>']);
+  await connectIn(context);
+  const keptSettings = await openPage(context, 'settings.html');
+  await keptSettings.locator('[data-signed]:not([hidden])').waitFor();
+  await keptSettings.click('[data-action="disconnect"]');
+  await keptSettings.locator('[data-unsigned]:not([hidden])').waitFor();
+  const keptOnDisconnect = await activeOrigins(keptSettings);
+  check(
+    'Disconnect gives back the Marfa address’s access and keeps access to all sites',
+    JSON.stringify(keptOnDisconnect) === JSON.stringify(['<all_urls>']),
+    JSON.stringify(keptOnDisconnect),
+  );
+  // The address is no longer granted on its own, so Connect's own request would prompt; access to all sites covers it.
+  const reconnecting = await openPage(context, 'connect.html');
+  await reconnecting.evaluate(() => {
+    chrome.permissions.request = () => Promise.resolve(true);
+  });
+  await reconnecting.locator('#connect:not([hidden])').waitFor();
+  await approve(context, () => reconnecting.click('#connect button[type=submit]'), {
+    mayPass: true,
+  });
+  await reconnecting.locator('#connected:not([hidden])').waitFor({ timeout: 20_000 });
+  await keptSettings.reload();
+  await keptSettings.locator('[data-address-row]:not([hidden])').waitFor();
+  const movedOpened = context.waitForEvent('page', (opened) =>
+    opened.url().endsWith('/connect.html'),
+  );
+  await keptSettings.click('[data-action="change-address"]');
+  await movedOpened;
+  await keptSettings.locator('[data-unsigned]:not([hidden])').waitFor();
+  const afterMoving = await activeOrigins(keptSettings);
+  check(
+    'Change Address keeps access to all sites',
+    JSON.stringify(afterMoving) === JSON.stringify(['<all_urls>']),
+    JSON.stringify(afterMoving),
+  );
 } finally {
   await context?.close();
   notMarfa.close();

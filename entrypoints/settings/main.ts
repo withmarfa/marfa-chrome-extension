@@ -7,7 +7,7 @@ import { glyph, typeGlyph } from '../../lib/glyphs';
 import { Later } from '../../lib/later';
 import type { KindView } from '../../lib/mapping';
 import { ask, AskError } from '../../lib/messages';
-import { ALL_SITES, pageDeps } from '../../lib/page-deps';
+import { ALL_SITES, pageDeps, removeAllSites } from '../../lib/page-deps';
 import type { Collection, TagCount } from '../../lib/pickers';
 import { wordsFor } from '../../lib/problems';
 import type { Status } from '../../lib/session';
@@ -113,8 +113,8 @@ async function renderAllSites(): Promise<void> {
       // Chrome asks only while the click lasts, so nothing is awaited before the request.
       const asked = on
         ? browser.permissions.request(ALL_SITES)
-        : browser.permissions.remove(ALL_SITES);
-      void asked.finally(() => void renderAllSites());
+        : removeAllSites(status.state === 'none' ? null : status.origin);
+      void asked.then(renderAllSites, renderAllSites);
     }),
   );
 }

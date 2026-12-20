@@ -10,7 +10,6 @@ export const pageDeps: FlowDeps = {
   hadAccess: (origin) => browser.permissions.contains({ origins: [originPattern(origin)] }),
   requestAccess: (origin) => browser.permissions.request({ origins: [originPattern(origin)] }),
   removeAccess: async (origin) => {
-    if (await browser.permissions.contains(ALL_SITES)) return;
     // Refused for access the manifest grants at install, which this access never is outside a test.
     await browser.permissions.remove({ origins: [originPattern(origin)] }).catch(() => false);
   },
@@ -24,6 +23,17 @@ export const pageDeps: FlowDeps = {
   },
   finish: (answer) => ask({ kind: 'finish', answer }),
 };
+
+/**
+ * Turns off access to all sites and keeps the access to `marfa`, the connected Marfa's address, if any. Call it
+ * from the click that turns the switch off.
+ */
+export async function removeAllSites(marfa: string | null): Promise<void> {
+  // Chrome also removes every pattern `<all_urls>` contains, the Marfa's among them. It asks for that pattern
+  // again without a prompt, as the extension removed it itself, and the click still counts after this wait.
+  await browser.permissions.remove(ALL_SITES);
+  if (marfa !== null) await browser.permissions.request({ origins: [originPattern(marfa)] });
+}
 
 /** The shortcut Chrome has for opening the extension, as Chrome shows it, or `null` when there is none. */
 export async function actionShortcut(): Promise<string | null> {

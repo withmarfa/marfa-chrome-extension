@@ -43,6 +43,7 @@ export type Request =
   | { kind: 'collections'; query?: string }
   | { kind: 'new-collection'; title: string; id: string }
   | { kind: 'tags' }
+  | { kind: 'set-type'; of: Kind; type: string }
   | { kind: 'save-link'; link: LinkTarget; page: FromPage; id?: string }
   | { kind: 'save-image'; tabId: number; image: ImageTarget; page: FromPage; id?: string };
 
@@ -64,6 +65,7 @@ export interface Answers {
   collections: Collection[];
   'new-collection': Collection;
   tags: TagCount[];
+  'set-type': Record<Kind, KindView>;
   'save-link': SavedItem;
   'save-image': SavedItem;
 }

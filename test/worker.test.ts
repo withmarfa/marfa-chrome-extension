@@ -377,3 +377,69 @@ describe('the worker’s saving answers', () => {
     expect(worker.withMarfa).not.toHaveBeenCalled();
   });
 });
+
+describe('what Settings asks the worker', () => {
+  function marfa(answers: Record<string, unknown>) {
+    const GET = vi.fn((path: string) => {
+      expect(Object.keys(answers)).toContain(path);
+      return Promise.resolve({ data: answers[path], response: new Response() });
+    });
+    return {
+      worker: {
+        ...session(true),
+        status: vi.fn(() =>
+          Promise.resolve({
+            state: 'connected' as const,
+            origin: 'https://marfa.example',
+            username: 'ada',
+            scope: 'core.bookmark:write',
+          }),
+        ),
+        withMarfa: vi.fn((use: (client: unknown) => unknown) => use({ GET })),
+      } as unknown as WorkerSession,
+    };
+  }
+
+  it('changes a kind’s type, keeps the field choices that still fit, and saves it', async () => {
+    const { worker } = marfa({ '/types': { data: SHIPPED, next_cursor: null } });
+    const set = vi.fn(() => Promise.resolve());
+    const sync = {
+      get: vi.fn(() =>
+        Promise.resolve({
+          'kind.link': {
+            type: 'core.bookmark',
+            fields: { description: { fixed: 'Later' }, site_name: { fixed: 'Web' } },
+          },
+        }),
+      ),
+      set,
+    };
+    const kinds = (await answerer(worker, { ...deps, sync })({
+      kind: 'set-type',
+      of: 'link',
+      type: 'core.media.article',
+    })) as Answers['set-type'];
+    expect(kinds.link.type).toMatchObject({ id: 'core.media.article' });
+    expect(set).toHaveBeenCalledWith({
+      'kind.link': expect.objectContaining({
+        type: 'core.media.article',
+        fields: { description: { fixed: 'Later' } },
+      }) as unknown,
+    });
+  });
+
+  it.each([
+    ['highlight', 'core.bookmark'],
+    ['image', 'core.bookmark'],
+    ['page', 'core.media.series'],
+    ['page', 'acme.gone'],
+  ] as const)('refuses to save %s as %s', async (of, type) => {
+    const { worker } = marfa({ '/types': { data: SHIPPED, next_cursor: null } });
+    const set = vi.fn();
+    const sync = { get: vi.fn(() => Promise.resolve({})), set };
+    await expect(
+      answerer(worker, { ...deps, sync })({ kind: 'set-type', of, type }),
+    ).rejects.toThrow();
+    expect(set).not.toHaveBeenCalled();
+  });
+});

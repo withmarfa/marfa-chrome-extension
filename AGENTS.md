@@ -22,10 +22,25 @@ These hold for every change. A change that breaks one is a defect, whatever else
 
 ## Layout
 
-- `entrypoints/`: what WXT builds into the extension. `background.ts` is the service worker.
+- `entrypoints/`: what WXT builds into the extension.
+  - `background.ts`: the service worker. It holds the one `Session` and answers the pages' messages (`lib/messages.ts`).
+  - `connect/`: the Connect page, in a tab, in the style of Marfa's own pages: connect, Sign In Again and You're connected.
+  - `settings/`: Settings (`options_ui`), in the style of Marfa Browser's settings. It holds the Account section; the rest of the design's Settings comes with saving and highlighting.
+  - `popup/`: opens Connect in a tab, or Settings when connected. Saving will draw its popup here.
+- `lib/`: the extension's logic, in plain modules the tests reach. `session.ts` keeps the connection and its tokens, `oauth.ts` talks to Marfa's OAuth endpoints, `connect-flow.ts` runs connecting from a page, `scopes.ts` says what the extension asks for.
+- `assets/pages.css`: parts of Marfa's own page stylesheet, copied as they are (see its first lines). Prettier leaves it alone.
 - `public/`: copied into the build as it is. `icon/` holds the toolbar and store icons, made from the Marfa mark (flat, Sky).
-- `test/`: Vitest tests.
+- `test/`: Vitest tests. `e2e/`: the end-to-end test against a real Marfa (`e2e/README.md`).
 - `scripts/`: the CI change classifier, the pull request description check and the report of a failure on `main`, each with its test.
+
+## Connecting and signing in
+
+- **The owner types their Marfa's address on the Connect page.** The page asks Chrome for that address as an optional host permission first, inside the click, because Chrome asks only during a user gesture, which lasts about five seconds. The extension holds no host access at install.
+- **Marfa's own approval runs in `chrome.identity.launchWebAuthFlow`, from the page**, which stays open while the owner signs in. The service worker discovers the endpoints from the address (`/.well-known/oauth-authorization-server`), registers a native public client with `software_id` `so.marfa.chrome` and the return address `https://<extension ID>.chromiumapp.org/`, and makes the PKCE verifier and `state`. It keeps them in `chrome.storage.session` until the page hands back where Marfa sent the browser, then checks `state` and `iss` and exchanges the code.
+- **Every token use goes through the service worker.** Tokens live in `chrome.storage.local` only. `Session.accessToken` refreshes a token within a minute of its expiry under the Web Lock `marfa-tokens`, held across reading, refreshing and saving, so callers in every context share one refresh: Marfa ends the whole chain when a refresh token is used twice.
+- **A refusal from the token endpoint lapses the sign-in;** the address stays, and the Connect page offers Sign In Again. A timeout, a network failure or a server error keeps the tokens, since sending the same refresh token again can lose nothing that wasn't lost already.
+- **One more type** (Allow in Marfa) signs in again with the same client, asking for what is granted plus `<type>:write` (`Session.begin({ purpose: 'more' })`). Marfa offers the added scope on its approval page.
+- **Disconnect** revokes at Marfa's `revocation_endpoint`, forgets the tokens, gives back the host access unless all sites are allowed, and keeps the address for the next Connect.
 
 ## Commands
 
@@ -37,6 +52,7 @@ pnpm typecheck      # tsc
 pnpm lint           # ESLint
 pnpm format:check   # Prettier
 pnpm test           # vitest run; builds the extension once for the bundle check
+pnpm test:e2e       # the end-to-end test against a real Marfa, after pnpm build (e2e/README.md)
 ```
 
 - `wxt.config.ts` writes the manifest. Its `key` fixes the extension ID for every install from source (README, "The extension ID"). Nobody holds the matching private key, so nothing can be packed as this ID; the Chrome Web Store will assign its own.
@@ -44,8 +60,9 @@ pnpm test           # vitest run; builds the extension once for the bundle check
 
 ## Testing
 
-- Unit tests in `test/` run in Node with WXT's Vitest plugin, which provides an in-memory `browser` (`@webext-core/fake-browser`), storage included.
+- Unit tests in `test/` run in Node with WXT's Vitest plugin, which provides an in-memory `browser` (`@webext-core/fake-browser`), storage included. `Session` takes its storage, `fetch`, locks and clock as arguments, so its tests use `test/fakes.ts` and Node's own `navigator.locks`.
 - Keep decisions in plain functions that take what they need, so they can be tested without a browser.
+- After a change to connecting, signing in or the session, run `pnpm test:e2e` against a throwaway Marfa. It is not run in CI.
 
 ## CI
 
@@ -75,9 +92,11 @@ Report only a problem you can show: name the input, state or step, and what goes
 - **Sends elsewhere.** Flag any request, script, font, image or other resource that reaches a host other than the owner's Marfa, and any change that weakens `test/sends-only-to-marfa.test.ts` or adds to its list of hosts named only.
 - **Permissions.** Flag a manifest permission or host permission the change does not use, and any host access asked for at install instead of when it is needed.
 - **Tokens.** Flag a token written anywhere but `chrome.storage.local`, sent anywhere but the owner's Marfa, or shown, logged or put in a URL.
+- **One refresh.** Flag a token read or refreshed outside `Session`, or a refresh outside the `marfa-tokens` lock, or a new token saved after the lock is released.
+- **The gesture.** Flag an `await` before `chrome.permissions.request` in a click handler.
 - **Settings in Marfa.** Flag an extension setting stored in Marfa.
 - **Another app.** Flag anything that depends on Marfa Browser or another app being installed.
-- **Untested logic in a page.** Flag a decision about data, such as what to send or how to read a refusal, written inside a page script where no test can reach it.
+- **Untested logic in a page.** Flag a decision about data, such as what to send or how to read a refusal, written inside a page script (`entrypoints/*/main.ts`) where no test can reach it.
 - **Words.** Flag words people read that break the Writing section of Apple's Human Interface Guidelines or differ from the design's words.
 - **Comments.** Flag a comment that [Comments](#comments) bans, and an explanation added to answer a review: the answer belongs in the pull request.
 - **Stale instructions.** Flag a change that leaves this file or a comment untrue, and fix it in the same pull request.

@@ -7,8 +7,14 @@ export default defineConfig({
     name: 'Marfa for Chrome',
     description: 'Save pages, links and images to your own Marfa, and highlight on any page.',
     minimum_chrome_version: '120',
-    permissions: ['storage'],
+    permissions: ['storage', 'identity'],
     optional_host_permissions: ['<all_urls>'],
+    options_ui: { page: 'settings.html', open_in_tab: true },
+    commands: {
+      _execute_action: {
+        suggested_key: { default: 'Ctrl+Shift+S', mac: 'Command+Shift+S' },
+      },
+    },
     // Fixes the extension ID for every install from source (README, "The extension ID").
     key: 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAnMJbPXNfHoLNmcB3nWLZhrMc9TwdJet9VefUFQZSK7Tga4NVeYa1jRXV9YZtGjbLjSGCsYXm8ZsnIFahD9r1h3dP2hvpDVn95cNETeYv4quJhd/50FRgXEeqyhfWndB+I1wyM2a0VijBVJ8biiUXb0TUybn3maZme1hqxIVxPdL4JL4p6iVU+Re5rpilQ0tI9njdU7sChabUNbVaubP3arsGsc5ySRwQ2dENryzgk3tGUJa0v7mFRCl5JjTBXQVsftLFAdPG4QXqZ7dG/d2jA3hibqzYsd/dIaHpwjjl8fXb3ZbOJEN2AnOyowbHBV+xevGQD4pIRN5jcRQ1yD+PbwIDAQAB',
   },

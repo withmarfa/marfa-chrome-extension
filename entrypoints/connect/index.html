@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Marfa for Chrome</title>
+    <link rel="icon" href="/icon/32.png" />
+    <link rel="stylesheet" href="../../assets/pages.css" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="col" id="connect" hidden>
+      <div class="head">
+        <h1 tabindex="-1">Connect to your Marfa</h1>
+        <p class="lede">Save pages and highlights from Chrome.</p>
+      </div>
+      <form novalidate>
+        <div class="fields">
+          <div>
+            <div class="group">
+              <div class="field">
+                <input
+                  id="address"
+                  class="in"
+                  type="text"
+                  name="address"
+                  placeholder=" "
+                  autocomplete="url"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  aria-describedby="connect-problem"
+                  required
+                />
+                <label for="address">Your Marfa’s address</label>
+              </div>
+            </div>
+            <div class="under"><p class="err" id="connect-problem" data-note></p></div>
+          </div>
+        </div>
+        <div class="actions"><button type="submit" class="btn primary">Continue</button></div>
+      </form>
+    </main>
+
+    <main class="col" id="again" hidden>
+      <div class="head">
+        <h1 tabindex="-1">Sign in to your Marfa</h1>
+        <p class="lede">Your sign-in to <span data-host></span> has ended.</p>
+      </div>
+      <p class="err" id="again-problem" role="status"></p>
+      <div class="actions">
+        <button type="button" class="btn" data-action="another">Use Another Marfa</button>
+        <button type="button" class="btn primary" data-action="again">Sign In Again</button>
+      </div>
+    </main>
+
+    <main class="col" id="connected" hidden>
+      <div class="head">
+        <h1 tabindex="-1">You’re connected</h1>
+        <p class="lede" data-signed-in></p>
+      </div>
+      <ul class="box">
+        <li class="two" data-pin>
+          <span class="t"
+            ><span>Pin Marfa to the toolbar</span><span class="m" data-shortcut></span
+          ></span>
+        </li>
+        <li class="two">
+          <span class="t"
+            ><span>Highlight on any page</span
+            ><span class="m">Needs access to all sites.</span></span
+          >
+          <button type="button" class="btn small" data-action="all-sites">Allow</button>
+          <span class="m" data-all-sites-allowed hidden>Allowed</span>
+        </li>
+      </ul>
+      <div class="actions">
+        <button type="button" class="btn primary" data-action="done">Done</button>
+      </div>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

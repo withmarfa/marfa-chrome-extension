@@ -123,7 +123,7 @@ export class Editor {
   private async apply(marfa: Marfa, request: EditRequest, context: EditContext): Promise<Edited> {
     const { id, change } = request;
     const known = Math.max(request.version, this.versions.get(id) ?? 0);
-    if (change.field === 'tags') return this.tags(marfa, request, known);
+    if (change.field === 'tags') return this.tags(marfa, request, change, known);
     let snapshot: Snapshot =
       change.field === 'article'
         ? await read(marfa, id)
@@ -181,9 +181,12 @@ export class Editor {
   }
 
   /** Adding and removing a tag never conflicts and never moves the version, so neither sends one. */
-  private async tags(marfa: Marfa, request: EditRequest, version: number): Promise<Edited> {
-    const { id, change } = request;
-    if (change.field !== 'tags') throw new TypeError('not a tag change');
+  private async tags(
+    marfa: Marfa,
+    { id, type }: EditRequest,
+    change: Extract<Change, { field: 'tags' }>,
+    version: number,
+  ): Promise<Edited> {
     let tags: string[] | undefined;
     if (change.add.length > 0) {
       ({ tags } = await marfa.send((client) =>
@@ -195,8 +198,6 @@ export class Editor {
         client.DELETE('/items/{id}/tags/{tag}', { params: { path: { id, tag } } }),
       ));
     }
-    return tags === undefined
-      ? { version, type: request.type }
-      : { version, type: request.type, tags };
+    return tags === undefined ? { version, type } : { version, type, tags };
   }
 }

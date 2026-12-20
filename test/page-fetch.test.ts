@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchPageResource, isLocalHost } from '../lib/page-fetch';
+import { fetchPageResource, isLocalHost, mayFetchInPage } from '../lib/page-fetch';
 
 const TAB = 'https://news.example/story';
 
@@ -96,6 +96,16 @@ describe('fetchPageResource', () => {
     );
     const response = await fetchPageResource('https://images.example/a.webp', TAB);
     expect(await response.text()).toBe('image');
+  });
+});
+
+describe('mayFetchInPage', () => {
+  it('reaches a local image only from a local page, and the page’s own blob: addresses', () => {
+    expect(mayFetchInPage('https://cdn.example/a.png', 'https://news.example/')).toBe(true);
+    expect(mayFetchInPage('http://192.168.1.4/a.png', 'https://news.example/')).toBe(false);
+    expect(mayFetchInPage('http://192.168.1.4/a.png', 'http://192.168.1.4/')).toBe(true);
+    expect(mayFetchInPage('blob:https://news.example/1', 'https://news.example/')).toBe(true);
+    expect(mayFetchInPage('file:///etc/a.png', 'https://news.example/')).toBe(false);
   });
 });
 

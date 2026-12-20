@@ -7,7 +7,7 @@ A Chrome extension, Manifest V3, that saves pages, links and images into the own
 These hold for every change. A change that breaks one is a defect, whatever else it does.
 
 - **Chrome only.** No Firefox, Safari or Edge build, and no code paths for them.
-- **It sends nothing about the owner anywhere but their Marfa, apart from Chrome sync.** Settings (each kind's type, tags, fixed values and templates) are kept in `chrome.storage.sync`, which Chrome copies to the owner's other computers through their Google account when Chrome sync is on. Nothing else leaves for anywhere but their Marfa: no telemetry, no analytics, no AI service, and no font or script from a CDN. The only other requests are for images the page itself names (its preview image, an image the owner saves), made at the owner's action with no credentials and no referrer, through `lib/page-fetch.ts` alone, which refuses a redirect, and a local or private address unless the tab is on one. `test/sends-only-to-marfa.test.ts` builds the extension and fails when the bundle names a host it could send to (with or without its scheme, or with the host joined on at run time), when the source sends or loads a resource from anywhere but the calls allowed for it, or when the manifest asks for host access or permissions it does not need.
+- **It sends nothing about the owner anywhere but their Marfa, apart from Chrome sync.** Settings (each kind's type, tags, fixed values and templates, and the types pages were saved as) are kept in `chrome.storage.sync`, which Chrome copies to the owner's other computers through their Google account when Chrome sync is on. Nothing else leaves for anywhere but their Marfa: no telemetry, no analytics, no AI service, and no font or script from a CDN. The only other requests are for images the page itself names (its preview image, an image the owner saves), made at the owner's action with no credentials and no referrer, through `lib/page-fetch.ts` alone, which refuses a redirect, and a local or private address unless the tab is on one. `test/sends-only-to-marfa.test.ts` builds the extension and fails when the bundle names a host it could send to (with or without its scheme, or with the host joined on at run time), when the source sends or loads a resource from anywhere but the calls allowed for it, or when the manifest asks for host access or permissions it does not need.
 - **It reads a page only at the owner's action,** by injecting `page-metadata.js` and `page-article.js` with `chrome.scripting.executeScript` under `activeTab`. Defuddle reads the article with `parse()` alone, which reads only the page; `build/defuddle-without-hosts.ts` builds it without the extractors and lines that name another host, and stops the build when one of those lines changes.
 - **Its settings live in the extension,** in `chrome.storage.sync`, never in Marfa. Sign-in tokens live in `chrome.storage.local` only, never `sync`, and the service worker closes `local` to content scripts at every start (`setAccessLevel` with `TRUSTED_CONTEXTS`; Chrome keeps the level across restarts) and answers nothing until it has.
 - **Nothing depends on Marfa Browser or any other app.** Whatever the extension needs from Marfa, Marfa offers every app; when it lacks something, that is a change to Marfa, not a private path here.
@@ -40,13 +40,14 @@ Content scripts run inside web pages, so the service worker treats what they sen
   - `page-metadata.ts` and `page-article.ts`: the scripts injected into a page to read it, built as `/page-metadata.js` and `/page-article.js`.
 - `lib/`: the extension's logic, in plain modules the tests reach.
   - Connecting: `session.ts` keeps the connection and its tokens, `oauth.ts` talks to Marfa's OAuth endpoints, `connect-flow.ts` runs connecting from a page, `scopes.ts` says what the extension asks for and what a scope lets it write.
-  - The worker: `router.ts` decides which sender may ask the worker what, `worker.ts` says what the worker answers each request.
+  - The worker: `router.ts` decides which sender may ask the worker what, `worker.ts` says what the worker answers each request, `marfa.ts` sends one request to the owner's Marfa and reads a refusal as a problem (`problems.ts`).
+  - Writing: `lookup.ts` finds a page by its addresses across the types pages were saved as (`types-used.ts`); `save.ts` saves a page, a link or an image, reads a saved page, and moves it to the Bin and back; `edit.ts` changes one field of a saved page, one write at a time for each item (`serial.ts`), reading again after a version conflict; `retype.ts` turns Article text on or off as a change of type; `image.ts` gets an image's bytes; `pickers.ts` lists collections and tags; `icon.ts` keeps each tab's toolbar icon; `uuid.ts` makes the IDs a save sends, so sending again can't make a second item.
   - Saving: `settings.ts` keeps each kind's settings in `chrome.storage.sync`, one key per kind; `sources.ts` lists the values a field can come from and the fields that are locked; `types.ts` resolves Marfa's types and says which suit each kind; `mapping.ts` turns a kind's settings and the page values into an item, and describes the kinds to Settings; `template.ts` renders a field's template.
-  - Reading a page: `page-read.ts` decides which pages can be read and runs the page scripts; `page-values.ts` reads a page's metadata, `article.ts` its article through Defuddle, and `dates.ts` the dates pages write; `page-fetch.ts` makes the one request for an image the page names.
+  - Reading a page: `page-read.ts` decides which pages can be read and runs the page scripts; `page-values.ts` reads a page's metadata, `article.ts` its article through Defuddle, and `dates.ts` the dates pages write; `page-fetch.ts` makes the one request for an image the page names, from the worker or inside the page.
 - `build/`: Vite plugins for the build. `defuddle-without-hosts.ts` builds Defuddle without the code that names other hosts (`lib/defuddle-extractors.ts` holds the extractors it keeps); `chrome-utf8.ts` escapes the Unicode noncharacters minifiers write out, since Chrome refuses to inject a file that holds one.
 - `assets/pages.css`: parts of Marfa's own page stylesheet, copied as they are (see its first lines). Prettier leaves it alone.
-- `public/`: copied into the build as it is. `icon/` holds the toolbar and store icons, made from the Marfa mark (flat, Sky).
-- `test/`: Vitest tests. `e2e/`: the end-to-end test against a real Marfa (`e2e/README.md`).
+- `public/`: copied into the build as it is. `icon/` holds the toolbar and store icons, made from the Marfa mark (flat, Sky), and `icon/saved/` the toolbar icon with its tick, for a saved page.
+- `test/`: Vitest tests. `e2e/`: the end-to-end tests against a real Marfa, of connecting and of saving (`e2e/README.md`).
 - `scripts/`: the CI change classifier, the pull request description check and the report of a failure on `main`, each with its test.
 
 ## Connecting and signing in
@@ -70,7 +71,8 @@ pnpm typecheck      # tsc
 pnpm lint           # ESLint
 pnpm format:check   # Prettier
 pnpm test           # vitest run; builds the extension once for the bundle check
-pnpm test:e2e       # the end-to-end test against a real Marfa, after pnpm build (e2e/README.md)
+pnpm test:e2e       # the end-to-end test of connecting against a real Marfa, after pnpm build (e2e/README.md)
+pnpm test:e2e:save  # the same for saving
 ```
 
 - `wxt.config.ts` writes the manifest. Its `key` fixes the extension ID for every install from source (README, "The extension ID"). Nobody holds the matching private key, so nothing can be packed as this ID; the Chrome Web Store will assign its own.
@@ -82,7 +84,7 @@ pnpm test:e2e       # the end-to-end test against a real Marfa, after pnpm build
 - Keep decisions in plain functions that take what they need, so they can be tested without a browser.
 - Code that reads a `Document` is tested in jsdom: start the file with `// @vitest-environment jsdom`.
 - `test/fixtures/types.ts` is a real `GET /types` from a test Marfa at the client's version, with a plugin's types included and `description` and `guidance` left out. Regenerate it the same way when the client version moves.
-- After a change to connecting, signing in or the session, run `pnpm test:e2e` against a throwaway Marfa. It is not run in CI.
+- After a change to connecting, signing in or the session, run `pnpm test:e2e` against a throwaway Marfa, and after a change to saving, `pnpm test:e2e:save`. Neither runs in CI.
 
 ## CI
 

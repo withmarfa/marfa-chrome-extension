@@ -4,7 +4,7 @@ import { originPattern } from '../lib/address';
 import { iconPath, TabIcons } from '../lib/icon';
 import { MOST_IMAGE_BYTES } from '../lib/image';
 import type { Features } from '../lib/lookup';
-import { fetchInPage, fetchPageResource } from '../lib/page-fetch';
+import { fetchInPage, fetchPageResource, mayFetchInPage } from '../lib/page-fetch';
 import { canReadPage, readPage } from '../lib/page-read';
 import { listener } from '../lib/router';
 import { Session } from '../lib/session';
@@ -60,6 +60,8 @@ export default defineBackground(() => {
           fetch: async (address) =>
             fetchPageResource(address, (await browser.tabs.get(tabId)).url ?? ''),
           inPage: async (address) => {
+            const tab = await browser.tabs.get(tabId);
+            if (!mayFetchInPage(address, tab.url ?? '')) return { failed: 'unavailable' };
             const [frame] = await browser.scripting.executeScript({
               target: { tabId },
               func: fetchInPage,

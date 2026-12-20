@@ -2,85 +2,45 @@
 // by several pages, asking for one more type, a lapsed sign-in, Disconnect and the problems the Connect page
 // names. Run `pnpm build`, then `pnpm test:e2e` with MARFA_E2E_URL, MARFA_E2E_USERNAME and MARFA_E2E_PASSWORD
 // set for a throwaway Marfa whose owner signs in with a password (e2e/README.md).
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium, type BrowserContext, type Page, type Worker } from 'playwright';
+import type { Page, Worker, BrowserContext } from 'playwright';
 import type { browser } from 'wxt/browser';
+import {
+  approve,
+  check,
+  EXTENSION_ID,
+  extensionCopy,
+  launch,
+  listen,
+  MARFA,
+  openPage,
+  portOf,
+  report,
+  USERNAME,
+  workerOf,
+} from './browser.ts';
 
 // The extension's own `chrome`, in the code these tests run inside its pages and its worker.
 declare const chrome: typeof browser;
 
-const EXTENSION_ID = 'mkcmhkdbkmdahgcomfagibpelcbfande';
-const BUILT = new URL('../.output/chrome-mv3', import.meta.url).pathname;
 const SHOTS = process.env.MARFA_E2E_SCREENSHOTS ?? null;
-
-function need(name: string): string {
-  const value = process.env[name];
-  if (!value) throw new Error(`Set ${name} (e2e/README.md).`);
-  return value;
-}
-
-const MARFA = new URL(need('MARFA_E2E_URL')).origin;
-const USERNAME = need('MARFA_E2E_USERNAME');
-const PASSWORD = need('MARFA_E2E_PASSWORD');
 const ADMIN_KEY = process.env.MARFA_E2E_ADMIN_KEY ?? null;
-
-let failures = 0;
-function check(name: string, ok: boolean, detail = ''): void {
-  if (!ok) failures++;
-  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail && !ok ? `: ${detail}` : ''}`);
-}
 
 interface Stored {
   connection?: { status: string; clientId: string; scope: string; username: string | null };
   tokens?: { accessToken: string; refreshToken: string | null; expiresAt: number };
 }
 
-async function listen(handler: Parameters<typeof createServer>[1]): Promise<Server> {
-  const server = createServer(handler);
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  return server;
-}
-
-const portOf = (server: Server) => (server.address() as AddressInfo).port;
-
-// Chrome's own prompt for host access can't be answered in a test, so the copy under test is granted the
-// test hosts at install, and `chrome.permissions.request` resolves at once, as it does once the owner allows.
-// The copy also carries a content script on 127.0.0.1 that writes what it can read of `storage.local` into
-// the page's title, as a content script on any page could try.
-async function extensionCopy(root: string, hosts: string[]): Promise<string> {
-  const folder = join(root, 'extension');
-  await cp(BUILT, folder, { recursive: true });
-  const manifestPath = join(folder, 'manifest.json');
-  const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as Record<string, unknown>;
-  manifest.host_permissions = hosts;
-  manifest.content_scripts = [{ matches: ['http://127.0.0.1/*'], js: ['probe.js'] }];
-  await writeFile(manifestPath, JSON.stringify(manifest));
-  await writeFile(
-    join(folder, 'probe.js'),
-    `chrome.storage.local.get(null).then(
-      (items) => { document.title = 'read ' + JSON.stringify(items); },
-      (error) => { document.title = 'refused ' + error.message; });`,
-  );
-  return folder;
-}
-
-async function launch(profile: string, extension: string): Promise<BrowserContext> {
-  return chromium.launchPersistentContext(profile, {
-    channel: 'chromium',
-    headless: process.env.MARFA_E2E_HEADED !== '1',
-    viewport: { width: 1280, height: 715 },
-    deviceScaleFactor: 2,
-    args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
-  });
-}
-
-async function workerOf(context: BrowserContext): Promise<Worker> {
-  return context.serviceWorkers()[0] ?? context.waitForEvent('serviceworker');
-}
+// A content script on 127.0.0.1 writes what it can read of `storage.local` into the page's title, as a content
+// script on any page could try.
+const PROBE = {
+  matches: ['http://127.0.0.1/*'],
+  code: `chrome.storage.local.get(null).then(
+    (items) => { document.title = 'read ' + JSON.stringify(items); },
+    (error) => { document.title = 'refused ' + error.message; });`,
+};
 
 async function stored(worker: Worker): Promise<Stored> {
   return worker.evaluate(() => chrome.storage.local.get<Stored>(null));
@@ -88,51 +48,6 @@ async function stored(worker: Worker): Promise<Stored> {
 
 async function shot(page: Page, name: string): Promise<void> {
   if (SHOTS) await page.screenshot({ path: join(SHOTS, `${name}.png`) });
-}
-
-async function openPage(context: BrowserContext, path: string): Promise<Page> {
-  const page = await context.newPage();
-  await page.goto(`chrome-extension://${EXTENSION_ID}/${path}`);
-  return page;
-}
-
-/**
- * Signs the owner in on Marfa's page in the approval window, if it asks, and allows what it offers. Answers the
- * page's words, or `null` when Marfa approved without showing a page, as it does for an app it already holds.
- */
-async function approve(
-  context: BrowserContext,
-  start: () => Promise<unknown>,
-  options: { mayPass?: boolean } = {},
-): Promise<string | null> {
-  const opened = context
-    .waitForEvent('page', {
-      predicate: (page) => page.url().startsWith(MARFA),
-      timeout: options.mayPass ? 8_000 : 30_000,
-    })
-    .catch((error: unknown) => {
-      if (options.mayPass) return null;
-      throw error;
-    });
-  const started = start();
-  const window = await opened;
-  if (!window) {
-    await started;
-    return null;
-  }
-  await window.waitForLoadState();
-  if (window.url().includes('/auth/sign-in')) {
-    await window.fill('#username', USERNAME);
-    await window.fill('#password', PASSWORD);
-    await window.click('button[type=submit]');
-  }
-  const allow = window.locator('button[name=decision][value=approve]');
-  await allow.waitFor({ timeout: 15_000 });
-  const offered = (await window.locator('body').innerText()).replace(/\s+/g, ' ');
-  await allow.click();
-  await window.waitForEvent('close', { timeout: 15_000 });
-  await started;
-  return offered;
 }
 
 async function problemAfter(
@@ -210,7 +125,11 @@ await new Promise((resolve) => closed.close(resolve));
 let context: BrowserContext | undefined;
 
 try {
-  const extension = await extensionCopy(root, [`${MARFA}/*`, 'http://127.0.0.1/*']);
+  const extension = await extensionCopy(
+    join(root, 'extension'),
+    [`${MARFA}/*`, 'http://127.0.0.1/*'],
+    PROBE,
+  );
   const profile = join(root, 'profile');
   context = await launch(profile, extension);
   let worker = await workerOf(context);
@@ -566,5 +485,4 @@ try {
   await rm(root, { recursive: true, force: true });
 }
 
-console.log(failures === 0 ? 'ALL PASSED' : `${String(failures)} FAILED`);
-process.exitCode = failures === 0 ? 0 : 1;
+report();

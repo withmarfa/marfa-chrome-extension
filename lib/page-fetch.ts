@@ -66,6 +66,12 @@ export function isLocalHost(hostname: string): boolean {
   return !host.includes('.');
 }
 
+/** Whether a tab on `tabAddress` may have the extension fetch `address`: never a local one from a public page. */
+function mayReach(address: URL, tabAddress: string): boolean {
+  const tab = URL.canParse(tabAddress) ? new URL(tabAddress) : null;
+  return (tab !== null && isLocalHost(tab.hostname)) || !isLocalHost(address.hostname);
+}
+
 /**
  * The one request the extension makes outside the owner's Marfa: for an image the page itself names, such as its
  * preview image or an image the owner saves, at the owner's action. It reaches this computer or the local network
@@ -76,9 +82,7 @@ export async function fetchPageResource(address: string, tabAddress: string): Pr
   if (url?.protocol !== 'http:' && url?.protocol !== 'https:') {
     throw new TypeError(`${address} is not a web address`);
   }
-  const tab = URL.canParse(tabAddress) ? new URL(tabAddress) : null;
-  const local = tab !== null && isLocalHost(tab.hostname);
-  if (!local && isLocalHost(url.hostname)) {
+  if (!mayReach(url, tabAddress)) {
     throw new TypeError(`${address} is on this computer or the local network`);
   }
   const response = await globalThis.fetch(url, NO_CREDENTIALS);
@@ -90,10 +94,17 @@ export async function fetchPageResource(address: string, tabAddress: string): Pr
   return response;
 }
 
+/** Whether the worker may run `fetchInPage` for `address` in a tab on `tabAddress`. */
+export function mayFetchInPage(address: string, tabAddress: string): boolean {
+  const url = URL.canParse(address) ? new URL(address) : null;
+  if (url?.protocol === 'blob:') return true;
+  return (url?.protocol === 'http:' || url?.protocol === 'https:') && mayReach(url, tabAddress);
+}
+
 /**
  * The same request made inside the page with `chrome.scripting.executeScript`, which reaches a `blob:` address and
- * a site that lets the page, but not the extension, read it. Chrome sends only the function's source, so it holds
- * everything it uses. It answers the bytes in base64, which crosses Chrome's messaging as text.
+ * a site that lets the page, but not the extension, read it. The worker asks `mayFetchInPage` first. Chrome sends
+ * only the function's source, so it holds everything it uses. It answers the bytes in base64, which crosses Chrome's messaging as text.
  */
 export async function fetchInPage(
   address: string,

@@ -360,6 +360,10 @@ try {
   await page.locator('[data-status]', { hasText: /^Saved$/ }).waitFor();
   now = await lookup(opener, storyTab, '/story');
   check('Article text on saves the article', now.state === 'saved' && now.page.articleText);
+  check(
+    'Article text on over no other text offers no Undo',
+    await page.locator('[data-action="undo-article"]').isHidden(),
+  );
   await page.click('[data-article]');
   await page.locator('[data-action="undo-article"]:not([hidden])').waitFor();
   check(

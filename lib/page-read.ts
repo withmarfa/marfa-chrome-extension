@@ -37,7 +37,12 @@ export interface ReadDeps {
   articleMs?: number;
   /** `false` reads the page without its article, as a highlight on a saved page needs. */
   article?: boolean;
+  /** `false` reads the page without the selection, as finding the page a content script is in needs. */
+  selection?: boolean;
 }
+
+/** The parts of a page to leave unread. */
+export type ReadParts = Pick<ReadDeps, 'article' | 'selection'>;
 
 const TEXT_KEYS = [
   'canonical',
@@ -117,7 +122,10 @@ export async function readPage(tabId: number, deps: ReadDeps): Promise<PageRead>
     return { readable: false };
   }
   if (!isMetadata(metadata)) return { readable: false };
-  const selection = asSelection(await deps.execute(tabId, SELECTION_SCRIPT).catch(() => null));
+  const selection =
+    deps.selection === false
+      ? NO_SELECTION
+      : asSelection(await deps.execute(tabId, SELECTION_SCRIPT).catch(() => null));
   if (deps.article === false) {
     return {
       readable: true,

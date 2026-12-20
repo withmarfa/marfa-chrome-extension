@@ -5,14 +5,15 @@ import type { PageValues } from './page-values';
 import { ProblemError } from './problems';
 import { articleTextOf, retypeBody, type StoredItem } from './retype';
 import { Serial } from './serial';
-import type { KindSettings, Tier } from './settings';
+import type { Color, KindSettings, Tier } from './settings';
 import type { FieldSource, Kind } from './sources';
 import type { Catalog } from './types';
 import type { WrittenText } from './written';
 
-/** One change the owner makes to a saved page in the popup. */
+/** One change the owner makes to a saved page in the popup, or to a highlight. */
 export type Change =
   | { field: 'note'; note: string }
+  | { field: 'color'; color: Color }
   | { field: 'tier'; tier: Tier }
   | { field: 'collection'; collection: string | null }
   | { field: 'tags'; add: string[]; remove: string[] }
@@ -25,8 +26,8 @@ export interface EditRequest {
   version: number;
   type: string;
   change: Change;
-  /** The page, for fields filled from its values. */
-  page: PageValues;
+  /** The page, for fields filled from its values; a highlight's note is changed without it. */
+  page?: PageValues;
 }
 
 export interface Edited {
@@ -64,6 +65,7 @@ export function settingsFor(
   catalog: Catalog,
   type: string,
 ): { kind: Kind; settings: KindSettings } {
+  if (type === kinds.highlight.type) return { kind: 'highlight', settings: kinds.highlight };
   if (type === kinds.article.type) return { kind: 'article', settings: kinds.article };
   if (type === kinds.page.type) return { kind: 'page', settings: kinds.page };
   return { kind: 'page', settings: withType('page', kinds.page, catalog, type) };
@@ -72,7 +74,7 @@ export function settingsFor(
 function noteBody(
   snapshot: Snapshot,
   note: string,
-  page: PageValues,
+  page: PageValues | undefined,
   kinds: EditContext['kinds'],
   catalog: Catalog,
 ): PatchBody {
@@ -80,7 +82,8 @@ function noteBody(
   if (type === undefined) throw new ProblemError({ kind: 'no-type' });
   const { kind, settings } = settingsFor(kinds, catalog, snapshot.type);
   const rows = fieldRows(kind, settings, type).filter((row) => usesNote(row.source));
-  const mapped = mapItem({ kind, settings, type, values: pageValues(page, note) }).item.properties;
+  const values = page === undefined ? { your_note: note.trim() } : pageValues(page, note);
+  const mapped = mapItem({ kind, settings, type, values }).item.properties;
   const properties: Record<string, unknown> = {};
   const cleared: string[] = [];
   for (const row of rows) {
@@ -151,6 +154,9 @@ export class Editor {
         case 'tier':
           body = { tier: change.tier };
           break;
+        case 'color':
+          body = { properties: { color: change.color } };
+          break;
         case 'collection':
           body = {
             edges: { 'in-collection': change.collection === null ? [] : [change.collection] },
@@ -160,6 +166,7 @@ export class Editor {
           body = noteBody(snapshot, change.note, request.page, context.kinds, await catalogNow());
           break;
         case 'article': {
+          if (request.page === undefined) throw new Error('Article text needs the page.');
           const { kinds, written } = context;
           const types = await catalogNow();
           const retyped = retypeBody({

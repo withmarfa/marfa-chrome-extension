@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Request } from '../lib/messages';
 import type { PageValues } from '../lib/page-values';
-import { listener } from '../lib/router';
+import { listener, type FromTab } from '../lib/router';
 import { answerer, type WorkerDeps, type WorkerSession } from '../lib/worker';
 import { WrittenText } from '../lib/written';
 import { lookupMemory, MemoryArea } from './fakes';
@@ -12,7 +12,12 @@ const EXTENSION = {
   origin: 'chrome-extension://mkcmhkdbkmdahgcomfagibpelcbfande/',
 };
 const PAGE = { id: EXTENSION.id, url: `${EXTENSION.origin}connect.html`, tab: { id: 4 } };
-const CONTENT = { id: EXTENSION.id, url: 'https://news.example/story', tab: { id: 7 } };
+const CONTENT = {
+  id: EXTENSION.id,
+  url: 'https://news.example/story',
+  frameId: 0,
+  tab: { id: 7 },
+};
 
 const ITEM = '019b2f00-0000-7000-8000-000000000001';
 const STORY = 'https://news.example/story';
@@ -47,7 +52,15 @@ const SAMPLES: { [K in Request['kind']]: Extract<Request, { kind: K }> } = {
     kind: 'save-page',
     tabId: 7,
     page: VALUES,
-    draft: { id: ITEM, note: '', tier: 'library', collection: null, tags: [], articleText: false },
+    draft: {
+      id: ITEM,
+      highlight: ITEM,
+      note: '',
+      tier: 'library',
+      collection: null,
+      tags: [],
+      articleText: false,
+    },
   },
   'edit-page': {
     kind: 'edit-page',
@@ -72,11 +85,40 @@ const SAMPLES: { [K in Request['kind']]: Extract<Request, { kind: K }> } = {
     image: { address: `${STORY}/picture.png`, alt: null },
     page: FROM,
   },
+  highlights: { kind: 'highlights', pageId: ITEM },
+  'page-highlights': { kind: 'page-highlights' },
+  'add-highlight': {
+    kind: 'add-highlight',
+    highlight: {
+      id: ITEM,
+      quote: { exact: 'A story', prefix: '', suffix: '', start: 0, end: 7 },
+      text: 'A story',
+    },
+  },
+  'change-highlight': {
+    kind: 'change-highlight',
+    id: ITEM,
+    change: { field: 'color', color: 'blue' },
+  },
+  'delete-highlight': { kind: 'delete-highlight', id: ITEM },
 };
 const EVERY_REQUEST: Request[] = Object.values(SAMPLES);
+/** The highlights of the page the content script is in, and nothing else. */
+const FOR_CONTENT_SCRIPTS: string[] = [
+  'page-highlights',
+  'add-highlight',
+  'change-highlight',
+  'delete-highlight',
+];
+const FOR_PAGES_ONLY = EVERY_REQUEST.filter(
+  (request) => !FOR_CONTENT_SCRIPTS.includes(request.kind),
+);
+const FOR_BOTH = EVERY_REQUEST.filter((request) => FOR_CONTENT_SCRIPTS.includes(request.kind));
 
 function routed(ready: Promise<void> = Promise.resolve()) {
-  const answer = vi.fn((request: Request) => Promise.resolve(request.kind));
+  const answer = vi.fn<(request: Request, tab?: FromTab) => Promise<unknown>>((request) =>
+    Promise.resolve(request.kind),
+  );
   return { answer, listen: listener({ answer, ready, extension: EXTENSION }) };
 }
 
@@ -85,12 +127,54 @@ afterEach(() => {
 });
 
 describe('the worker’s messages', () => {
-  it.each(EVERY_REQUEST)('refuses $kind from a content script', (request) => {
+  it.each(FOR_PAGES_ONLY)('refuses $kind from a content script', (request) => {
     const { answer, listen } = routed();
     const reply = vi.fn();
     expect(listen(request, CONTENT, reply)).toBe(false);
     expect(answer).not.toHaveBeenCalled();
     expect(reply).not.toHaveBeenCalled();
+  });
+
+  it.each(FOR_BOTH)(
+    'answers $kind from a content script in the top frame, for the page Chrome says it is in',
+    async (request) => {
+      const { answer, listen } = routed();
+      const reply = vi.fn();
+      expect(listen(request, CONTENT, reply)).toBe(true);
+      await vi.waitFor(() => {
+        expect(reply).toHaveBeenCalledWith({ ok: true, value: request.kind });
+      });
+      expect(answer).toHaveBeenCalledWith(request, { tabId: 7, url: STORY });
+    },
+  );
+
+  it.each([
+    ['in a frame', { ...CONTENT, frameId: 3 }],
+    ['with no frame', { id: CONTENT.id, url: CONTENT.url, tab: CONTENT.tab }],
+    ['with no tab ID', { ...CONTENT, tab: {} }],
+    ['with no address', { id: CONTENT.id, frameId: 0, tab: { id: 7 } }],
+    ['with an address that is not the web', { ...CONTENT, url: 'about:blank' }],
+  ])('refuses a content script %s', (_, sender) => {
+    const { answer, listen } = routed();
+    expect(listen({ kind: 'page-highlights' }, sender, vi.fn())).toBe(false);
+    expect(answer).not.toHaveBeenCalled();
+  });
+
+  it('never hands a page an address from the message', async () => {
+    const { answer, listen } = routed();
+    const forged = { kind: 'page-highlights', address: 'https://bank.example/', tabId: 1 };
+    listen(forged, CONTENT, vi.fn());
+    await vi.waitFor(() => {
+      expect(answer).toHaveBeenCalledWith(forged, { tabId: 7, url: STORY });
+    });
+  });
+
+  it.each(FOR_BOTH)('answers $kind from the extension’s pages with no tab', async (request) => {
+    const { answer, listen } = routed();
+    expect(listen(request, PAGE, vi.fn())).toBe(true);
+    await vi.waitFor(() => {
+      expect(answer).toHaveBeenCalledWith(request, undefined);
+    });
   });
 
   it.each(EVERY_REQUEST)(

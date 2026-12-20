@@ -60,6 +60,7 @@ const PAGE: PageValues = {
 
 const DRAFT: PageDraft = {
   id: ID,
+  highlight: '0193a0b4-0000-7000-8000-0000000000ee',
   note: ' Read on the train ',
   tier: 'feed',
   collection: COLLECTION,
@@ -426,7 +427,7 @@ describe('Move to Bin and Undo', () => {
       }
       return created({ id: ID, type: 'core.bookmark', tier: 'library', properties: {} }, 200);
     });
-    expect(await binPage(marfa, ID)).toEqual({ ids: [ID] });
+    expect(await binPage(marfa, ID, () => Promise.resolve([]))).toEqual({ ids: [ID] });
     expect(await restoreItems(marfa, [ID])).toMatchObject([{ id: ID, state: 'active' }]);
     expect(marfa.sent.map((request) => request.url.slice(MARFA.length))).toEqual([
       '/items/trash-named',

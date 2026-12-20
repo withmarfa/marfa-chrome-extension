@@ -85,10 +85,11 @@ export default defineBackground(() => {
       hasAccess: (address) =>
         browser.permissions.contains({ origins: [originPattern(new URL(address).origin)] }),
     }),
-    readPage: async (tabId) => {
+    readPage: async (tabId, parts) => {
       const tab = await browser.tabs.get(tabId);
       if (!canReadPage(tab.url)) return { readable: false };
       return readPage(tabId, {
+        ...parts,
         execute: async (target, file) => {
           const [frame] = await browser.scripting.executeScript({
             target: { tabId: target },
@@ -102,7 +103,7 @@ export default defineBackground(() => {
   const ping = () => browser.runtime.getPlatformInfo();
   browser.runtime.onMessage.addListener(
     listener({
-      answer: (request) => keptAlive(() => answer(request), ping),
+      answer: (request, tab) => keptAlive(() => answer(request, tab), ping),
       ready,
       extension: { id: browser.runtime.id, origin: browser.runtime.getURL('/') },
     }),

@@ -1,6 +1,6 @@
 import { createClient } from '@withmarfa/client';
 import { describe, expect, it, vi } from 'vitest';
-import { fakeFetch, json, lookupMemory, MARFA, MemoryArea, type Handler } from './fakes';
+import { fakeFetch, itemStore, json, lookupMemory, MARFA, MemoryArea, type Handler } from './fakes';
 import { SHIPPED } from './fixtures/types';
 import { SignedOutError } from '../lib/session';
 import { answerer, type WorkerDeps, type WorkerSession } from '../lib/worker';
@@ -193,7 +193,11 @@ const ID = '019b2f00-0000-7000-8000-000000000001';
 const STORY = { address: 'https://example.com/story', canonical: null };
 
 /** A connected worker over a Marfa that has `addresses`, finds `found` and answers the rest with `handle`. */
-function connected(handle: Handler, found: unknown[] | (() => unknown[]) = []) {
+function connected(
+  handle: Handler,
+  found: unknown[] | (() => unknown[]) = [],
+  more: Partial<WorkerDeps> = {},
+) {
   const { fetch, sent } = fakeFetch(async (request) => {
     const path = new URL(request.url).pathname;
     if (path === '/') return json({ features: ['addresses'] });
@@ -227,6 +231,7 @@ function connected(handle: Handler, found: unknown[] | (() => unknown[]) = []) {
     sync,
     showIcon,
     ...lookupMemory(),
+    ...more,
   });
   return { ask, sent, showIcon, area, worker };
 }
@@ -254,6 +259,7 @@ const PAGE = {
 
 const DRAFT = {
   id: ID,
+  highlight: '0193a0b4-0000-7000-8000-0000000000ee',
   note: '',
   tier: 'library' as const,
   collection: null,
@@ -354,9 +360,11 @@ describe('the worker’s saving answers', () => {
   });
 
   it('clears the tick on Move to Bin and puts it back on Undo', async () => {
-    const { ask, showIcon } = connected((request) =>
-      request.url.endsWith('/restore') ? stored('core.bookmark') : json({ ok: true }),
-    );
+    const { ask, showIcon } = connected((request) => {
+      if (request.url.endsWith('/restore')) return stored('core.bookmark');
+      if (new URL(request.url).pathname === '/items') return json({ data: [], next_cursor: null });
+      return request.method === 'GET' ? stored('core.bookmark', 'trashed') : json({ ok: true });
+    });
     expect(await ask({ kind: 'bin', tabId: 7, address: STORY.address, id: ID })).toEqual({
       ids: [ID],
     });
@@ -495,5 +503,195 @@ describe('what Settings asks the worker', () => {
       answerer(worker, { ...deps, sync })({ kind: 'set-type', of, type }),
     ).rejects.toThrow();
     expect(set).not.toHaveBeenCalled();
+  });
+});
+
+describe('what a content script may ask', () => {
+  const OTHER = '019b2f00-0000-7000-8000-00000000bbbb';
+  const TAB = { tabId: 7, url: `${STORY.address}#notes` };
+  const quote = { exact: 'A story', prefix: '', suffix: ' told', start: 0, end: 7 };
+
+  function highlight(at: string, page: string) {
+    return {
+      id: at,
+      type: 'core.highlight',
+      properties: { text: 'A story', exact: 'A story', color: 'yellow' },
+      edges: {
+        'excerpt-of': {
+          data: [{ type: 'excerpt-of', from_id: at, to_id: page }],
+          next_cursor: null,
+        },
+      },
+    };
+  }
+
+  function onPage({ saved = true, address = STORY.address } = {}) {
+    const store = itemStore();
+    store.put({ id: ID, type: 'core.bookmark', properties: { url: STORY.address } });
+    store.put({ id: OTHER, type: 'core.bookmark', properties: { url: 'https://other.example/' } });
+    const ours = store.put(highlight('019b2f00-0000-7000-8000-000000000011', ID));
+    const theirs = store.put(highlight('019b2f00-0000-7000-8000-000000000022', OTHER));
+    const found = saved
+      ? [{ id: ID, type: 'core.bookmark', title: null, state: 'active', fields: ['url'] }]
+      : [];
+    const readPage = vi.fn(() =>
+      Promise.resolve({ readable: true as const, page: { ...PAGE, address } }),
+    );
+    const worker = connected(store.handler, found, { readPage });
+    const writes = () =>
+      worker.sent.filter(
+        (request) => request.method !== 'GET' && !request.url.endsWith('/items/addresses'),
+      );
+    return { ...worker, store, ours, theirs, readPage, writes };
+  }
+
+  it('lists the highlights of the saved page the tab shows, and nothing for a page not saved', async () => {
+    const { ask, ours, readPage } = onPage();
+    expect(await ask({ kind: 'page-highlights' }, TAB)).toMatchObject({
+      saved: true,
+      highlights: [{ id: ours.id }],
+    });
+    expect(readPage).toHaveBeenCalledWith(7, { article: false, selection: false });
+    expect(await onPage({ saved: false }).ask({ kind: 'page-highlights' }, TAB)).toEqual({
+      saved: false,
+    });
+  });
+
+  it('answers nothing for a tab that has gone to another page since it asked', async () => {
+    const { ask, sent } = onPage({ address: 'https://example.com/next' });
+    expect(await ask({ kind: 'page-highlights' }, TAB)).toEqual({ saved: false });
+    expect(sent.some((request) => request.url.includes('/items/addresses'))).toBe(false);
+  });
+
+  it('makes a highlight of the page the tab shows, and none on a page not saved', async () => {
+    const made = { id: '019b2f00-0000-7000-8000-000000000033', quote, text: 'A story' };
+    const { ask, store } = onPage();
+    expect(await ask({ kind: 'add-highlight', highlight: made }, TAB)).toMatchObject({
+      id: made.id,
+    });
+    expect(store.items.get(made.id)?.edges['excerpt-of']?.data[0]?.to_id).toBe(ID);
+    const unsaved = onPage({ saved: false });
+    await expect(unsaved.ask({ kind: 'add-highlight', highlight: made }, TAB)).rejects.toThrow();
+    expect(unsaved.writes()).toEqual([]);
+  });
+
+  it('refuses a new highlight whose ID is another page’s highlight', async () => {
+    const { ask, store, theirs } = onPage();
+    const before = structuredClone(theirs);
+    const forged = { id: theirs.id, quote, text: 'Changed' };
+    await expect(ask({ kind: 'add-highlight', highlight: forged }, TAB)).rejects.toThrow();
+    expect(store.items.get(theirs.id)).toEqual(before);
+  });
+
+  it('refuses to change or delete another page’s highlight, or the page itself', async () => {
+    const { ask, theirs, writes } = onPage();
+    const change = { field: 'note' as const, note: 'Mine now' };
+    for (const target of [theirs.id, OTHER, ID]) {
+      await expect(ask({ kind: 'change-highlight', id: target, change }, TAB)).rejects.toThrow();
+      await expect(ask({ kind: 'delete-highlight', id: target }, TAB)).rejects.toThrow();
+    }
+    expect(writes()).toEqual([]);
+  });
+
+  it('changes and deletes a highlight of the page the tab shows', async () => {
+    const { ask, store, ours } = onPage();
+    const change = { field: 'color' as const, color: 'pink' as const };
+    expect(await ask({ kind: 'change-highlight', id: ours.id, change }, TAB)).toEqual({
+      version: 2,
+      type: 'core.highlight',
+    });
+    expect(store.items.get(ours.id)?.properties.color).toBe('pink');
+    expect(await ask({ kind: 'delete-highlight', id: ours.id }, TAB)).toBeNull();
+    expect(store.items.get(ours.id)?.state).toBe('trashed');
+  });
+
+  it('refuses what is not a highlight’s change, before asking Marfa anything', async () => {
+    const { ask, sent, ours } = onPage();
+    const tier = { field: 'tier', tier: 'feed' } as unknown as { field: 'note'; note: string };
+    await expect(
+      ask({ kind: 'change-highlight', id: ours.id, change: tier }, TAB),
+    ).rejects.toThrow();
+    const red = { id: ID, quote, text: 'A story', color: 'red' } as unknown as {
+      id: string;
+      quote: typeof quote;
+      text: string;
+    };
+    await expect(ask({ kind: 'add-highlight', highlight: red }, TAB)).rejects.toThrow();
+    expect(sent).toEqual([]);
+  });
+
+  it.each([{ kind: 'page-highlights' as const }, { kind: 'delete-highlight' as const, id: ID }])(
+    'refuses $kind with no tab, as from one of the extension’s pages',
+    async (request) => {
+      const { ask, sent } = onPage();
+      await expect(ask(request)).rejects.toThrow();
+      expect(sent).toEqual([]);
+    },
+  );
+});
+
+describe('the selection the popup’s Save carries', () => {
+  const quote = { exact: 'A story', prefix: '', suffix: ' told', start: 0, end: 7 };
+  const SELECTED = { ...PAGE, selection: { quote, text: '**A story**' } };
+
+  function highlightsIn(store: ReturnType<typeof itemStore>) {
+    return [...store.items.values()].filter((item) => item.type === 'core.highlight');
+  }
+
+  it('becomes a highlight of the page, once however often Save is sent', async () => {
+    const store = itemStore();
+    const { ask } = connected(store.handler);
+    const draft = { ...DRAFT, tier: 'feed' as const };
+    expect(await ask({ kind: 'save-page', tabId: 7, page: SELECTED, draft })).not.toHaveProperty(
+      'afterSaveFailed',
+    );
+    await ask({ kind: 'save-page', tabId: 7, page: SELECTED, draft });
+    const [made, ...more] = highlightsIn(store);
+    expect(more).toEqual([]);
+    expect(made).toMatchObject({
+      id: DRAFT.highlight,
+      tier: 'feed',
+      properties: { text: '**A story**', exact: 'A story', suffix: ' told', color: 'yellow' },
+      edges: { 'excerpt-of': { data: [{ to_id: ID }] } },
+    });
+  });
+
+  it('becomes a highlight of a page saved already', async () => {
+    const store = itemStore();
+    store.put({ id: ID, type: 'core.bookmark', properties: { url: STORY.address } });
+    const found = [
+      { id: ID, type: 'core.bookmark', title: null, state: 'active', fields: ['url'] },
+    ];
+    const { ask } = connected(store.handler, found);
+    const other = { ...DRAFT, id: '019b2f00-0000-7000-8000-000000000002' };
+    expect(await ask({ kind: 'save-page', tabId: 7, page: SELECTED, draft: other })).toMatchObject({
+      existing: true,
+      page: { id: ID },
+    });
+    expect(highlightsIn(store)).toMatchObject([{ id: DRAFT.highlight }]);
+  });
+
+  it('leaves the page saved, and says so, when the highlight can’t be made', async () => {
+    const store = itemStore();
+    const { ask } = connected(async (request) => {
+      const body =
+        request.method === 'POST' ? ((await request.clone().json()) as { type?: string }) : {};
+      return body.type === 'core.highlight' ? json({}, 503) : store.handler(request);
+    });
+    expect(await ask({ kind: 'save-page', tabId: 7, page: SELECTED, draft: DRAFT })).toMatchObject({
+      existing: false,
+      afterSaveFailed: { kind: 'unreachable' },
+    });
+    expect(store.items.get(ID)?.state).toBe('active');
+  });
+
+  it('becomes nothing while the Highlight kind is off', async () => {
+    const store = itemStore();
+    const { ask, area } = connected(store.handler);
+    await area.set({ 'kind.highlight': { enabled: false } });
+    expect(
+      await ask({ kind: 'save-page', tabId: 7, page: SELECTED, draft: DRAFT }),
+    ).not.toHaveProperty('afterSaveFailed');
+    expect(highlightsIn(store)).toEqual([]);
   });
 });

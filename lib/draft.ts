@@ -36,6 +36,7 @@ interface DraftDefaults {
 export function newDraft({ id, page, articleText, hasArticle }: DraftDefaults): PopupDraft {
   return {
     id,
+    highlight: uuidv7(),
     note: '',
     tier: page.tier === 'feed' ? 'feed' : 'library',
     collection: page.collection,
@@ -64,12 +65,13 @@ export function knownCollection(draft: PopupDraft, listed: Collection[]): PopupD
 }
 
 /** What the form shows: the draft of a page not saved yet, or the saved page. */
-export type Fields = Omit<PageDraft, 'id'>;
+export type Fields = Omit<PageDraft, 'id' | 'highlight'>;
 
 /** A draft of what the form shows, with an ID of its own, so its Save can't answer an item made before. */
 function nextDraft({ note, tier, collection, tags, articleText }: Fields): PopupDraft {
   return {
     id: uuidv7(),
+    highlight: uuidv7(),
     note,
     tier,
     collection,
@@ -169,10 +171,11 @@ function readCollection(value: unknown): Collection | null | undefined {
 function readDraft(value: unknown): PopupDraft | null {
   const draft = record(value);
   if (draft === null) return null;
-  const { id, note, tier, collection, tags, articleText } = draft;
+  const { id, highlight, note, tier, collection, tags, articleText } = draft;
   const newCollection = readCollection(draft.newCollection);
   if (
     typeof id !== 'string' ||
+    typeof highlight !== 'string' ||
     typeof note !== 'string' ||
     !TIERS.includes(tier as Tier) ||
     (collection !== null && typeof collection !== 'string') ||
@@ -184,6 +187,7 @@ function readDraft(value: unknown): PopupDraft | null {
   }
   return {
     id,
+    highlight,
     note,
     tier: tier as Tier,
     collection,

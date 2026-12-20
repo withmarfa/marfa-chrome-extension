@@ -64,6 +64,7 @@ const SAVED: SavedPage = {
 
 const STORED: PopupDraft = {
   id: STORED_ID,
+  highlight: '0193a0b4-0000-7000-8000-0000000000ee',
   note: 'Read on the train',
   tier: 'library',
   collection: null,
@@ -100,6 +101,7 @@ describe('the draft Save Page uses', () => {
   it('is a new draft from the page settings when the popup kept none', () => {
     expect(menuDraft(null, { id: ID, settings: SETTINGS })).toEqual({
       id: ID,
+      highlight: expect.any(String) as unknown,
       note: '',
       tier: 'feed',
       collection: null,
@@ -121,6 +123,7 @@ describe('Save Page from the menu', () => {
       page: { ...PAGE, selection: NO_SELECTION },
       draft: {
         id: STORED_ID,
+        highlight: STORED.highlight,
         note: 'Read on the train',
         tier: 'library',
         collection: null,

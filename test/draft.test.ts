@@ -17,6 +17,7 @@ const PAGE = 'https://example.com/story?id=4';
 
 const DRAFT: PopupDraft = {
   id: '0193a0b4-0000-7000-8000-000000000001',
+  highlight: '0193a0b4-0000-7000-8000-0000000000ee',
   note: 'Read on the train',
   tier: 'feed',
   collection: '0193a0b4-0000-7000-8000-0000000000c1',
@@ -50,6 +51,7 @@ describe('a new draft', () => {
       }),
     ).toEqual({
       id: DRAFT.id,
+      highlight: expect.any(String) as unknown,
       note: '',
       tier: 'feed',
       collection: 'c1',
@@ -153,6 +155,7 @@ describe('what Save sends', () => {
       make: null,
       draft: {
         id: DRAFT.id,
+        highlight: DRAFT.highlight,
         note: 'Read on the train',
         tier: 'feed',
         collection: DRAFT.collection,
@@ -214,8 +217,10 @@ describe('the draft’s ID', () => {
     const next = readyDraft({ ...DRAFT, newCollection: { id: 'c9', title: 'Old' } }, shown);
     expect(next.id).not.toBe(DRAFT.id);
     expect(next.id).not.toBe(SAVED.id);
+    expect(next.highlight).not.toBe(DRAFT.highlight);
     expect(next).toEqual({
       id: next.id,
+      highlight: next.highlight,
       note: 'Edited',
       tier: 'feed',
       collection: DRAFT.collection,

@@ -15,7 +15,7 @@ import { pageValues } from './page-read';
 import type { PageValues } from './page-values';
 import { ProblemError, type Problem } from './problems';
 import { articleTextOf } from './retype';
-import { cleanTags, type Settings, type Tier } from './settings';
+import { cleanTags, type KindSettings, type Settings, type Tier } from './settings';
 import type { Kind, Values } from './sources';
 import type { Catalog, ResolvedType } from './types';
 import { uuidv7 } from './uuid';
@@ -41,9 +41,13 @@ export interface SavedPage extends SavedItem {
   savedAt: string;
 }
 
-/** What the popup holds before Save. `id` is the draft's own, so Try Again can't save the page twice. */
+/**
+ * What the popup holds before Save. `id` is the draft's own, so Try Again can't save the page twice, and `highlight`
+ * the ID the page's selection is saved with, so it can't make two highlights.
+ */
 export interface PageDraft {
   id: string;
+  highlight: string;
   note: string;
   tier: Tier;
   collection: string | null;
@@ -58,25 +62,33 @@ export interface SaveContext extends LookupMemory {
   collections: ReadonlySet<string>;
   typesUsed: string[];
   written: WrittenText;
-  /** `afterPageSaved` unless a test gives its own. */
-  afterSaved?: typeof afterPageSaved;
+  /**
+   * Runs once the page is saved, also when it was saved already, as the selection becomes a highlight. It runs again
+   * when a save finishes after a lost answer, so it must be safe to repeat.
+   */
+  afterSaved?: AfterSaved;
+}
+
+export type AfterSaved = (page: SavedPage, values: PageValues, draft: PageDraft) => Promise<void>;
+
+/** The page is saved, but what runs after it failed, for this reason when one is known. */
+interface AfterSaveFailed {
+  afterSaveFailed?: Problem | null;
 }
 
 export type PageSaved =
-  | {
+  | ({
       existing: false;
       page: SavedPage;
       kind: 'page' | 'article';
       fallback?: Fallback;
       skipped: string[];
-      /** The page is saved, but `afterPageSaved` failed, for this reason when one is known. */
-      afterSaveFailed?: Problem | null;
-    }
+    } & AfterSaveFailed)
   /**
    * Nothing new was made: the page was saved elsewhere since the popup looked, or this save's own item, made by an
    * attempt whose answer was lost, is in the Bin (`page.state` is `trashed`), which Restore brings back.
    */
-  | { existing: true; page: SavedPage };
+  | ({ existing: true; page: SavedPage } & AfterSaveFailed);
 
 function savedItem(item: Item): SavedItem {
   return {
@@ -93,7 +105,7 @@ function savedItem(item: Item): SavedItem {
  * is the caller's: Marfa answers an ID it already made with that item as it stands, in any state, marked
  * `acknowledged`, so sending again after a lost answer is safe.
  */
-async function create(
+export async function create(
   marfa: Marfa,
   id: string,
   draft: ItemDraft,
@@ -104,7 +116,10 @@ async function create(
   return { item, acknowledged: acknowledged === true };
 }
 
-function resolved(kind: Kind, context: Pick<SaveContext, 'settings' | 'catalog' | 'collections'>) {
+export function resolved(
+  kind: Kind,
+  context: Pick<SaveContext, 'settings' | 'catalog' | 'collections'>,
+) {
   const found = resolveKind(
     kind,
     context.settings.kinds[kind],
@@ -116,21 +131,18 @@ function resolved(kind: Kind, context: Pick<SaveContext, 'settings' | 'catalog' 
 }
 
 /** Stops before sending an item Marfa would refuse for an empty required field. */
-function complete(mapped: Mapped, type: ResolvedType): Mapped {
+export function complete(mapped: Mapped, type: ResolvedType): Mapped {
   const [name] = mapped.missing;
   if (name === undefined) return mapped;
   throw new ProblemError({ kind: 'missing-field', field: type.fields.get(name)?.label ?? name });
 }
 
-/**
- * Seam for highlights: runs once a page's save is done, as a selection made before the popup opened becomes one. It
- * runs again when a save finishes after a lost answer, so it must be safe to repeat.
- */
-export const afterPageSaved: (page: SavedPage, values: Values) => Promise<void> = () =>
-  Promise.resolve();
-
-/** Seam for highlights: the other items that go to the Bin with a page, and come back with Undo. */
-export const binnedWith: (page: { id: string }) => Promise<string[]> = () => Promise.resolve([]);
+/** The fields a kind fills from the owner's note. */
+export function noteFieldsOf(kind: Kind, settings: KindSettings, type: ResolvedType): string[] {
+  return fieldRows(kind, settings, type)
+    .filter((row) => row.source !== null && 'from' in row.source && row.source.from === 'your_note')
+    .map((row) => row.field);
+}
 
 function noteOf(properties: Record<string, unknown>, fields: string[]): string {
   const value = fields.map((field) => properties[field]).find((each) => typeof each === 'string');
@@ -150,14 +162,7 @@ export async function readSaved(
   const article = settings.kinds.article.type;
   const type = catalog.get(item.type);
   const { kind, settings: settingsOf } = settingsFor(settings.kinds, catalog, item.type);
-  const noteFields =
-    type === undefined
-      ? ['notes']
-      : fieldRows(kind, settingsOf, type)
-          .filter(
-            (row) => row.source !== null && 'from' in row.source && row.source.from === 'your_note',
-          )
-          .map((row) => row.field);
+  const noteFields = type === undefined ? ['notes'] : noteFieldsOf(kind, settingsOf, type);
   const body = item.properties.body;
   return {
     ...savedItem(item),
@@ -180,14 +185,16 @@ export function findPage(
   return lookUp(marfa, page, context.settings.kinds, context.typesUsed, context);
 }
 
-/** Runs `afterPageSaved`, which never fails the save it follows. */
+/** Runs `afterSaved`, which never fails the save it follows. */
 async function afterSave(
-  run: typeof afterPageSaved,
+  context: SaveContext,
   page: SavedPage,
-  values: Values,
-): Promise<{ afterSaveFailed?: Problem | null }> {
+  values: PageValues,
+  draft: PageDraft,
+): Promise<AfterSaveFailed> {
+  if (context.afterSaved === undefined) return {};
   try {
-    await run(page, values);
+    await context.afterSaved(page, values, draft);
     return {};
   } catch (error) {
     return { afterSaveFailed: error instanceof ProblemError ? error.problem : null };
@@ -211,7 +218,7 @@ function differences(held: SavedPage, draft: PageDraft, tags: string[]): Change[
 
 /**
  * Finishes a save whose item an earlier attempt made but whose answer was lost: the draft as it is now, through the
- * editor, then `afterPageSaved`. Answers the item as Marfa holds it afterwards.
+ * editor, then `afterSaved`. Answers the item as Marfa holds it afterwards.
  */
 async function finishLostSave(
   marfa: Marfa,
@@ -231,11 +238,7 @@ async function finishLostSave(
     ));
   }
   held = await readSaved(marfa, draft.id, settings, catalog);
-  const after = await afterSave(
-    context.afterSaved ?? afterPageSaved,
-    held,
-    pageValues(page, draft.note),
-  );
+  const after = await afterSave(context, held, page, draft);
   const kind = held.articleText ? 'article' : 'page';
   return { existing: false, page: held, kind, skipped: [], ...after };
 }
@@ -255,10 +258,8 @@ export async function savePage(
   const found = await findPage(marfa, page, context);
   if (found.state === 'saved') {
     if (found.item.id === draft.id) return finishLostSave(marfa, page, draft, context, editor);
-    return {
-      existing: true,
-      page: await readSaved(marfa, found.item.id, context.settings, context.catalog),
-    };
+    const held = await readSaved(marfa, found.item.id, context.settings, context.catalog);
+    return { existing: true, page: held, ...(await afterSave(context, held, page, draft)) };
   }
   const values = pageValues(page, draft.note);
   const kind = draft.articleText && values.article_text !== undefined ? 'article' : 'page';
@@ -301,7 +302,7 @@ export async function savePage(
     articleText: kind === 'article',
     savedAt: item.created_at,
   };
-  const after = await afterSave(context.afterSaved ?? afterPageSaved, saved, values);
+  const after = await afterSave(context, saved, page, draft);
   const answer: PageSaved = { existing: false, page: saved, kind, skipped, ...after };
   if (fallback !== undefined) answer.fallback = fallback;
   return answer;
@@ -420,9 +421,9 @@ export interface Binned {
 export async function binPage(
   marfa: Marfa,
   id: string,
-  goesWith: typeof binnedWith = binnedWith,
+  goesWith: (id: string) => Promise<string[]>,
 ): Promise<Binned> {
-  const ids = [id, ...(await goesWith({ id }))];
+  const ids = [id, ...(await goesWith(id))];
   for (let at = 0; at < ids.length; at += MOST_TRASHED) {
     const items = ids.slice(at, at + MOST_TRASHED).map((each) => ({ id: each }));
     try {

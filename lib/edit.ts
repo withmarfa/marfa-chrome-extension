@@ -1,10 +1,12 @@
 import { RefusedError, type Marfa } from './marfa';
 import { fieldRows, mapItem } from './mapping';
+import { pageValues } from './page-read';
+import type { PageValues } from './page-values';
 import { ProblemError } from './problems';
 import { retypeBody, type StoredItem } from './retype';
 import { Serial } from './serial';
 import { withType, type KindSettings, type Tier } from './settings';
-import type { FieldSource, Kind, Values } from './sources';
+import type { FieldSource, Kind } from './sources';
 import type { Catalog } from './types';
 
 /** One change the owner makes to a saved page in the popup. */
@@ -22,8 +24,8 @@ export interface EditRequest {
   version: number;
   type: string;
   change: Change;
-  /** The page's values, for a note field filled from a template. */
-  values: Values;
+  /** The page, for fields filled from its values. */
+  page: PageValues;
 }
 
 export interface Edited {
@@ -67,7 +69,7 @@ function settingsFor(
 function noteBody(
   snapshot: Snapshot,
   note: string,
-  values: Values,
+  page: PageValues,
   kinds: EditContext['kinds'],
   catalog: Catalog,
 ): PatchBody {
@@ -75,10 +77,7 @@ function noteBody(
   if (type === undefined) throw new ProblemError({ kind: 'no-type' });
   const { kind, settings } = settingsFor(kinds, snapshot.type);
   const rows = fieldRows(kind, settings, type).filter((row) => usesNote(row.source));
-  const filled: Values = { ...values };
-  delete filled.your_note;
-  if (note.trim() !== '') filled.your_note = note.trim();
-  const mapped = mapItem({ kind, settings, type, values: filled }).item.properties;
+  const mapped = mapItem({ kind, settings, type, values: pageValues(page, note) }).item.properties;
   const properties: Record<string, unknown> = {};
   const cleared: string[] = [];
   for (const row of rows) {
@@ -143,7 +142,7 @@ export class Editor {
           };
           break;
         case 'note':
-          body = noteBody(snapshot, change.note, request.values, context.kinds, await catalogNow());
+          body = noteBody(snapshot, change.note, request.page, context.kinds, await catalogNow());
           break;
         case 'article': {
           const retyped = retypeBody({
@@ -151,7 +150,7 @@ export class Editor {
             kinds: context.kinds,
             catalog: await catalogNow(),
             item: snapshot,
-            values: request.values,
+            values: pageValues(request.page),
             text: change.restore,
           });
           body = { ...retyped.body };

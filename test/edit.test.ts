@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Editor, type EditRequest } from '../lib/edit';
+import type { PageValues } from '../lib/page-values';
 import { ProblemError } from '../lib/problems';
 import { defaultKind } from '../lib/settings';
 import { KINDS, type Kind } from '../lib/sources';
@@ -52,8 +53,23 @@ function marfaWith(answers: (() => Response)[], extra?: Handler) {
   return { marfa, patches };
 }
 
+const PAGE: PageValues = {
+  address: 'https://example.com/story',
+  canonical: null,
+  title: null,
+  description: null,
+  author: 'Ada',
+  published: null,
+  image: null,
+  language: null,
+  siteName: null,
+  favicon: null,
+  selection: null,
+  article: { article: { markdown: 'Once upon a time.', wordCount: 4 } },
+};
+
 function request(change: EditRequest['change'], version = 3): EditRequest {
-  return { id: ID, version, type: 'core.bookmark', change, values: {} };
+  return { id: ID, version, type: 'core.bookmark', change, page: PAGE };
 }
 
 describe('editing a saved page', () => {
@@ -156,14 +172,7 @@ describe('editing a saved page', () => {
 
   it('turns Article text on as a change of type, reading the item first', async () => {
     const { marfa, patches } = marfaWith([() => saved(4, 'core.media.article')]);
-    const edited = await new Editor().edit(
-      marfa,
-      {
-        ...request({ field: 'article', on: true }),
-        values: { article_text: 'Once upon a time.', word_count: 4, page_author: 'Ada' },
-      },
-      context,
-    );
+    const edited = await new Editor().edit(marfa, request({ field: 'article', on: true }), context);
     expect(edited).toEqual({ version: 4, type: 'core.media.article', removed: {} });
     expect(patches[0]?.body).toEqual({
       type: 'core.media.article',
@@ -184,7 +193,7 @@ describe('editing a saved page', () => {
     });
     const edited = await new Editor().edit(
       marfa,
-      { ...request({ field: 'article', on: false }), values: { page_author: 'Ada' } },
+      request({ field: 'article', on: false }),
       context,
     );
     expect(edited).toEqual({

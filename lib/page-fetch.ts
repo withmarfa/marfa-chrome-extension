@@ -1,8 +1,12 @@
-/** No cookies and no referrer: the site learns nothing about the owner or the page they were on. */
+/**
+ * No cookies and no referrer: the site learns nothing about the owner or the page they were on. A redirect is
+ * refused rather than followed, because each hop would be requested before its address could be checked.
+ */
 const NO_CREDENTIALS: RequestInit = {
   credentials: 'omit',
   referrerPolicy: 'no-referrer',
   cache: 'no-store',
+  redirect: 'error',
 };
 
 function ipv4(host: string): number[] | null {
@@ -17,6 +21,7 @@ function privateIpv4([a = 0, b = 0]: number[]): boolean {
     a === 0 ||
     a === 10 ||
     a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
     (a === 192 && b === 168)
@@ -43,18 +48,22 @@ function privateIpv6(words: number[]): boolean {
   return mapped && privateIpv4([high >> 8, high & 0xff, low >> 8, low & 0xff]);
 }
 
+const LOCAL_SUFFIXES = ['.localhost', '.local', '.home.arpa', '.internal', '.lan'];
+
 /**
- * Whether a host is this computer or the local network: a loopback, link-local or private address, `localhost`, or
- * a `.local` name. Takes the host as `URL` writes it, which has already turned `0x7f.1` and the like into
- * `127.0.0.1`. A public name that resolves to a local address can't be seen from here.
+ * Whether a host is this computer or the local network: a loopback, link-local, private or shared (`100.64.0.0/10`,
+ * which Tailscale uses) address, `localhost`, a name with no dot, or a name under a suffix kept for local networks.
+ * Takes the host as `URL` writes it, which has already turned `0x7f.1` and the like into `127.0.0.1`. A public name
+ * that resolves to a local address can't be seen from here.
  */
 export function isLocalHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/\.$/, '');
-  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) return true;
+  if (host === 'localhost' || LOCAL_SUFFIXES.some((suffix) => host.endsWith(suffix))) return true;
   const four = ipv4(host);
   if (four !== null) return privateIpv4(four);
   const six = ipv6(host);
-  return six !== null && privateIpv6(six);
+  if (six !== null) return privateIpv6(six);
+  return !host.includes('.');
 }
 
 /**
@@ -73,9 +82,8 @@ export async function fetchPageResource(address: string, tabAddress: string): Pr
     throw new TypeError(`${address} is on this computer or the local network`);
   }
   const response = await globalThis.fetch(url, NO_CREDENTIALS);
-  const landed = URL.canParse(response.url) ? new URL(response.url) : url;
   const type = response.headers.get('content-type')?.trim().toLowerCase() ?? '';
-  if ((!local && isLocalHost(landed.hostname)) || !type.startsWith('image/')) {
+  if (!type.startsWith('image/')) {
     await response.body?.cancel();
     throw new TypeError(`${address} is not an image the page names`);
   }

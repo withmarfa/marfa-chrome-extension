@@ -341,7 +341,11 @@ function unfillable(kind: Kind, settings: KindSettings, type: ResolvedType): str
     .filter((field) => field.required && !isInternal(kind, field.name))
     .filter((field) => {
       const source = sourceOf(kind, settings, field, sourcesFor(kind, field));
-      if (source === null) return field.name !== 'title' || defaultValue(kind, 'url') === null;
+      const blank =
+        source === null ||
+        ('fixed' in source && source.fixed.trim() === '') ||
+        ('template' in source && source.template.trim() === '');
+      if (blank) return field.name !== 'title' || defaultValue(kind, 'url') === null;
       if ('fixed' in source) return coerce(field, source.fixed) === SKIP;
       return 'template' in source && templateProblemFor(kind, source.template) !== null;
     })

@@ -22,6 +22,7 @@ describe('fetchPageResource', () => {
       credentials: 'omit',
       referrerPolicy: 'no-referrer',
       cache: 'no-store',
+      redirect: 'error',
     });
   });
 
@@ -50,6 +51,11 @@ describe('fetchPageResource', () => {
     'http://[fe80::1]/a.png',
     'http://[fd00::5]/a.png',
     'http://[::ffff:127.0.0.1]/a.png',
+    'http://100.101.102.103/a.png',
+    'http://router/a.png',
+    'http://nas.home.arpa/a.png',
+    'http://build.internal/a.png',
+    'http://printer.lan./a.png',
   ])('refuses %s from a page on the internet, before asking', async (address) => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
@@ -67,10 +73,10 @@ describe('fetchPageResource', () => {
     ).resolves.toBeInstanceOf(Response);
   });
 
-  it('refuses an image that was sent on to the local network', async () => {
+  it('refuses a redirect, so no hop is requested before its address is checked', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(() => Promise.resolve(image('image/png', 'http://10.0.0.1/a'))),
+      vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))),
     );
     await expect(fetchPageResource('https://images.example/a.png', TAB)).rejects.toThrow(TypeError);
   });
@@ -94,10 +100,14 @@ describe('fetchPageResource', () => {
 });
 
 describe('isLocalHost', () => {
-  it.each(['images.example', '8.8.8.8', '172.32.0.1', '[2001:db8::1]', 'localhost.example'])(
-    'leaves %s to the internet',
-    (host) => {
-      expect(isLocalHost(host)).toBe(false);
-    },
-  );
+  it.each([
+    'images.example',
+    '8.8.8.8',
+    '172.32.0.1',
+    '100.128.0.1',
+    '[2001:db8::1]',
+    'localhost.example',
+  ])('leaves %s to the internet', (host) => {
+    expect(isLocalHost(host)).toBe(false);
+  });
 });

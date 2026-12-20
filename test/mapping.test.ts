@@ -528,6 +528,21 @@ describe('kindsView', () => {
     expect(view.article.missing).toEqual([]);
   });
 
+  it('flags a required field set to a blank fixed value or template, as the save would', () => {
+    const view = kindsView(
+      allKinds({
+        page: settings({
+          type: 'rss.entry',
+          fields: { entry_id: { fixed: ' ' }, feed_hash: { template: '  ' } },
+        }),
+      }),
+      catalog,
+      NONE,
+      FULL,
+    );
+    expect(view.page.missing).toEqual(expect.arrayContaining(['entry_id', 'feed_hash']));
+  });
+
   it('says when a kind’s collection isn’t in this Marfa', () => {
     const chosen = allKinds({ link: { ...defaultKind('link'), collection: COLLECTION } });
     expect(kindsView(chosen, catalog, NONE, FULL).link).toMatchObject({

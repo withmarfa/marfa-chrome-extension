@@ -1,3 +1,5 @@
+import { createClient } from '@withmarfa/client';
+import { marfaOver } from '../lib/marfa';
 import type { Area } from '../lib/session';
 
 export class MemoryArea implements Area {
@@ -51,3 +53,10 @@ export const DISCOVERY = {
   response_types_supported: ['code'],
   code_challenge_methods_supported: ['S256'],
 };
+
+/** A `Marfa` that answers from `handler`, through the real client, and keeps every request it was sent. */
+export function testMarfa(handler: Handler) {
+  const { fetch, sent } = fakeFetch(handler);
+  const client = createClient({ baseUrl: MARFA, credential: 'token', fetch });
+  return { ...marfaOver(MARFA, (use) => use(client)), sent };
+}

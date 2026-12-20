@@ -475,7 +475,7 @@ try {
   context = await launch(join(root, 'profile-all'), everywhere);
   await workerOf(context);
   const allSettings = await openPage(context, 'settings.html');
-  await allSettings.locator('[data-all-sites-allowed]:not([hidden])').waitFor();
+  await allSettings.locator('[data-all-sites] [role=switch][aria-checked=true]').waitFor();
   check('Settings shows access to all sites when Chrome has granted it', true);
   await shot(allSettings, '20-settings-all-sites');
 } finally {

@@ -64,7 +64,13 @@ export async function launch(profile: string, extension: string): Promise<Browse
     headless: process.env.MARFA_E2E_HEADED !== '1',
     viewport: { width: 1280, height: 715 },
     deviceScaleFactor: 2,
-    args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+    // Without these, Chromium on macOS asks the login keychain for its storage key, which raises a prompt.
+    args: [
+      `--disable-extensions-except=${extension}`,
+      `--load-extension=${extension}`,
+      '--use-mock-keychain',
+      '--password-store=basic',
+    ],
   });
 }
 

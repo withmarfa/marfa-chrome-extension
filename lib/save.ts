@@ -290,8 +290,8 @@ async function addToSaved(
 
 /**
  * Saves the page from the popup's draft. A page saved elsewhere since the popup looked is not saved again: what the
- * owner set in the draft is added to it. A page only in the Bin is saved as a new item. When an earlier attempt made the item and its answer
- * was lost, this is still that save: the draft is applied to the item and the save finishes.
+ * owner set in the draft is added to it. A page only in the Bin is saved as a new item. When an earlier attempt made
+ * the item and its answer was lost, this is still that save: the draft is applied to the item and the save finishes.
  */
 export async function savePage(
   marfa: Marfa,

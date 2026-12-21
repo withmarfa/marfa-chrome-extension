@@ -8,6 +8,7 @@ import type { PageMetadata, PageValues } from './page-values';
 import type { Picture } from './picture';
 import type { Collection, TagCount } from './pickers';
 import type { Problem } from './problems';
+import type { OnPageSettings } from './settings';
 import type { FromTab } from './router';
 import type {
   Binned,
@@ -29,8 +30,13 @@ export type Lookup =
 /** What a highlight's card changes. */
 export type HighlightChange = Extract<Change, { field: 'color' | 'note' }>;
 
-/** The highlights of the page a content script is in, once the page is saved. */
-export type PageHighlights = { saved: false } | { saved: true; highlights: Highlight[] };
+/**
+ * The highlights of the page a content script is in, once the page is saved, with the settings the highlighter
+ * follows, which it can't read itself: `chrome.storage.sync` is closed to content scripts.
+ */
+export type PageHighlights = { settings: OnPageSettings } & (
+  { saved: false } | { saved: true; highlights: Highlight[] }
+);
 
 /**
  * What a page asks the service worker, which holds the tokens and makes every request to Marfa. A content script
@@ -98,12 +104,19 @@ export type Answer = <R extends Request>(request: R, tab?: FromTab) => Promise<A
 export type Reply<K extends Request['kind']> =
   { ok: true; value: Answers[K] } | { ok: false; problem: Problem | null; signedOut?: boolean };
 
-/** What the worker tells the highlighter in a tab: read the page's highlights again, or the tab's address changed. */
+/**
+ * What the worker tells the highlighter in a tab: read the page's highlights again, the tab's address changed, or
+ * the settings it follows changed.
+ */
 export type ToHighlighter =
-  { kind: 'marfa-for-chrome.refresh' } | { kind: 'marfa-for-chrome.navigated' };
+  | { kind: 'marfa-for-chrome.refresh' }
+  | { kind: 'marfa-for-chrome.navigated' }
+  | { kind: 'marfa-for-chrome.settings'; settings: OnPageSettings };
 
 export function isToHighlighter(message: unknown): message is ToHighlighter {
-  const kind = (message as { kind?: unknown } | null)?.kind;
+  const { kind, settings } = (message ?? {}) as { kind?: unknown; settings?: unknown };
+  if (kind === 'marfa-for-chrome.settings')
+    return typeof settings === 'object' && settings !== null;
   return kind === 'marfa-for-chrome.refresh' || kind === 'marfa-for-chrome.navigated';
 }
 

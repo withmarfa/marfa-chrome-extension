@@ -7,18 +7,11 @@ import { Later } from './later';
 import { AskError, type Answers, type HighlightChange, type Request } from './messages';
 import { OnPage, type Said } from './on-page';
 import { Painter, type PainterDeps } from './painter';
-import type { Color, HighlightOptions } from './settings';
-
-/** What the highlighter reads of Settings. */
-export interface OnPageSettings {
-  highlights: HighlightOptions;
-  highlightKind: boolean;
-}
+import type { Color, OnPageSettings } from './settings';
 
 export interface HighlighterDeps {
   doc: Document;
   ask: <R extends Request>(request: R) => Promise<Answers[R['kind']]>;
-  settings: () => Promise<OnPageSettings>;
   newId: () => string;
   painter: Omit<PainterDeps, 'root'>;
   now: () => number;
@@ -102,6 +95,8 @@ export class Highlighter {
   private readonly budget: RetryBudget;
   private readonly sheet: CSSStyleSheet;
   private settings: OnPageSettings | null = null;
+  /** Counts the worker's messages that settings changed, so an answer read before one can't undo it. */
+  private settingsChanges = 0;
   private saved = false;
   private address = '';
   private generation = 0;
@@ -131,7 +126,7 @@ export class Highlighter {
 
   async start(): Promise<void> {
     this.listen();
-    await this.applySettings();
+    await this.whenShown(() => this.load());
   }
 
   /** Reads the page's highlights again, as after a save, a move to the Bin or a restore. */
@@ -150,9 +145,13 @@ export class Highlighter {
     void this.whenShown(() => this.load());
   }
 
-  /** Settings changed in any window. */
-  settingsChanged(): void {
-    void this.applySettings();
+  /** Settings changed in any window, as the worker tells every tab. */
+  settingsChanged(settings: OnPageSettings): void {
+    this.settingsChanges++;
+    this.useSettings(settings);
+    if (!showsBar(this.barConditions()) && this.ui.barChoosing) this.ui.hideBar();
+    if (!settings.highlights.showOnPages) this.ui.closeCard();
+    this.afterPaint();
   }
 
   /** Takes everything the highlighter put on the page off it, and stops listening. */
@@ -167,15 +166,9 @@ export class Highlighter {
     this.unstyle();
   }
 
-  private async applySettings(): Promise<void> {
-    const settings = await this.deps.settings();
-    const first = this.settings === null;
+  private useSettings(settings: OnPageSettings): void {
     this.settings = settings;
     this.painter.setVisible(settings.highlights.showOnPages);
-    if (!showsBar(this.barConditions()) && this.ui.barChoosing) this.ui.hideBar();
-    if (!settings.highlights.showOnPages) this.ui.closeCard();
-    this.afterPaint();
-    if (first) await this.whenShown(() => this.load());
   }
 
   private canonical(): string | null {
@@ -208,6 +201,7 @@ export class Highlighter {
     const generation = ++this.generation;
     const address = this.pageAddress();
     this.readAs = this.canonical();
+    const changes = this.settingsChanges;
     let answer: Answers['page-highlights'];
     try {
       answer = await this.deps.ask({ kind: 'page-highlights' });
@@ -218,6 +212,7 @@ export class Highlighter {
     this.address = address;
     this.loadedAt = this.deps.now();
     this.saved = answer.saved;
+    if (changes === this.settingsChanges) this.useSettings(answer.settings);
     this.budget.reset();
     this.painter.show(
       answer.saved

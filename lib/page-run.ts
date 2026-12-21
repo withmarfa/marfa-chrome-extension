@@ -1,9 +1,11 @@
+import type { OnPageSettings } from './settings';
+
 /** What runs the highlighter on a page, as far as `PageRun` drives it. */
 export interface Runnable {
   start(): Promise<void>;
   refresh(): void;
   navigated(): void;
-  settingsChanged(): void;
+  settingsChanged(settings: OnPageSettings): void;
   stop(): void;
 }
 
@@ -40,8 +42,8 @@ export class PageRun {
     this.running = null;
   }
 
-  settingsChanged(): void {
-    this.running?.settingsChanged();
+  settingsChanged(settings: OnPageSettings): void {
+    this.running?.settingsChanged(settings);
   }
 
   stop(): void {

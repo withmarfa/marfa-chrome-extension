@@ -196,10 +196,13 @@ export async function loadSettings(sync: SyncArea): Promise<Settings> {
 /** The keys whose change reaches the highlighter on open pages. */
 export const ON_PAGE_KEYS: readonly string[] = [HIGHLIGHTS, kindKey('highlight')];
 
-/** What the highlighter on a page reads of Settings: the Highlights section, and whether the Highlight kind is on. */
-export async function loadOnPage(
-  sync: Pick<SyncArea, 'get'>,
-): Promise<{ highlights: HighlightOptions; highlightKind: boolean }> {
+/** What the highlighter on a page needs of Settings: the Highlights section, and whether the Highlight kind is on. */
+export interface OnPageSettings {
+  highlights: HighlightOptions;
+  highlightKind: boolean;
+}
+
+export async function loadOnPage(sync: Pick<SyncArea, 'get'>): Promise<OnPageSettings> {
   let stored: Record<string, unknown> = {};
   try {
     stored = record(await sync.get([...ON_PAGE_KEYS]));

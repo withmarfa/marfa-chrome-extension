@@ -77,6 +77,13 @@ export class Painter {
     return false;
   }
 
+  /** How many highlights are painted. */
+  get paintedCount(): number {
+    let count = 0;
+    for (const each of this.painted.values()) if (each.range !== null) count++;
+    return count;
+  }
+
   /** How many highlights with a quote aren't painted. */
   get unpainted(): number {
     let count = 0;

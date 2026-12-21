@@ -108,6 +108,10 @@ export class Highlighter {
   private settle: { timer: number; since: number } | null = null;
   private frame: number | null = null;
   private selectionAt: Range | null = null;
+  /** The selection as the owner's last press began, until the bar reads it: the bar offers only one the press made. */
+  private pressedFrom: Ends | undefined;
+  /** After a move in place, the page is read once more when its changes first settle. */
+  private readAgain = false;
   private readonly writes = new Map<string, Promise<void>>();
   /** Highlights added here, with the first load that lists them: one sent before Marfa answered may not. */
   private readonly added = new Map<string, number>();
@@ -129,12 +133,16 @@ export class Highlighter {
 
   /** Reads the page's highlights again, as after a save, a move to the Bin or a restore. */
   refresh(): void {
-    void this.load();
+    void this.whenShown(() => this.load());
   }
 
-  /** The tab's address changed: a page that navigates in place gets its own highlights. */
+  /**
+   * The tab's address changed: a page that navigates in place gets its own highlights. Its title and metadata,
+   * which find the saved page, may change only as it renders the new page, so it is read again once that settles.
+   */
   navigated(): void {
     if (this.pageAddress() === this.address) return;
+    this.readAgain = true;
     this.reset();
     void this.whenShown(() => this.load());
   }
@@ -146,7 +154,7 @@ export class Highlighter {
 
   /** Takes everything the highlighter put on the page off it, and stops listening. */
   stop(): void {
-    this.generation++;
+    this.readAgain = false;
     if (this.frame !== null) cancelAnimationFrame(this.frame);
     if (this.settle !== null) clearTimeout(this.settle.timer);
     this.reset();
@@ -219,22 +227,24 @@ export class Highlighter {
   }
 
   private reset(): void {
+    this.generation++;
+    // Before the highlights go: closing the card sends a note still waiting, which needs its highlight.
+    this.closeCard();
     this.saved = false;
     this.address = '';
     this.added.clear();
     this.painter.clear();
-    this.ui.hideBar();
-    this.closeCard();
+    this.hideBar();
     this.afterPaint();
   }
 
   /** Keeps the style sheet, the observer and the marks as what is painted needs. */
   private afterPaint(): void {
-    const painting =
-      this.painter.highlights.length > 0 && this.settings?.highlights.showOnPages === true;
-    if (painting) this.style();
+    const showing = this.settings?.highlights.showOnPages === true;
+    if (showing && this.painter.paintedCount > 0) this.style();
     else this.unstyle();
-    if (painting && this.observer === null) {
+    const watching = (showing && this.painter.highlights.length > 0) || this.readAgain;
+    if (watching && this.observer === null) {
       this.observer = new MutationObserver((records) => {
         this.changed(records);
       });
@@ -243,7 +253,7 @@ export class Highlighter {
         subtree: true,
         characterData: true,
       });
-    } else if (!painting && this.observer !== null) {
+    } else if (!watching && this.observer !== null) {
       this.observer.disconnect();
       this.observer = null;
     }
@@ -295,6 +305,10 @@ export class Highlighter {
 
   private settled(): void {
     this.settle = null;
+    if (this.readAgain) {
+      this.readAgain = false;
+      void this.whenShown(() => this.load());
+    }
     const lost = this.painter.lost;
     // A highlight the page changed under is always looked for; one never found, only while the budget lasts.
     if (lost || (this.painter.unpainted > 0 && this.budget.searching)) {
@@ -387,12 +401,14 @@ export class Highlighter {
       if (event.shiftKey || event.key === 'a' || event.key === 'Shift') this.offerBar();
     });
     on('keydown', (event) => {
+      if (!event.repeat && !this.ui.holds(event)) this.pressed();
       if (event.key !== 'Escape') return;
       if (this.ui.cardOpen !== null) this.closeCard();
       else if (this.ui.barShown) this.hideBar();
     });
     on('pointerdown', (event) => {
       if (this.ui.holds(event)) return;
+      if (event.button === 0) this.pressed();
       if (this.ui.cardOpen !== null) this.closeCard();
       if (this.ui.barChoosing) this.hideBar();
     });
@@ -426,11 +442,19 @@ export class Highlighter {
     this.ui.hideBar();
   }
 
+  private pressed(): void {
+    this.pressedFrom = endsOf(this.deps.doc.getSelection());
+  }
+
   private offerBar(): void {
     const doc = this.deps.doc;
+    const from = this.pressedFrom;
+    this.pressedFrom = undefined;
     if (!showsBar(this.barConditions(selectionKind(doc)))) return;
     const selection = doc.getSelection();
     if (selection === null || selection.rangeCount === 0) return;
+    // A selection the page's script made, rather than the owner's press, gets no bar.
+    if (from === undefined || sameEnds(from, endsOf(selection))) return;
     const range = selection.getRangeAt(0);
     const rects = Array.from(range.getClientRects()).filter(
       (rect) => rect.width > 0 || rect.height > 0,
@@ -439,9 +463,20 @@ export class Highlighter {
     const last = boxOf(rects[rects.length - 1]);
     if (first === null || last === null) return;
     this.selectionAt = range.cloneRange();
+    let pressed = false;
+    // One highlight from a bar: a double-click, or a second color pressed quickly, would make another.
+    const make = (color: Color, withNote: boolean) => {
+      if (pressed) return;
+      pressed = true;
+      void this.highlight(color, withNote);
+    };
     this.ui.showBar(first, last, {
-      color: (color) => void this.highlight(color, false),
-      note: () => void this.highlight(this.settings?.highlights.defaultColor ?? 'yellow', true),
+      color: (color) => {
+        make(color, false);
+      },
+      note: () => {
+        make(this.settings?.highlights.defaultColor ?? 'yellow', true);
+      },
     });
   }
 
@@ -464,6 +499,8 @@ export class Highlighter {
       this.ui.showBarProblem('This selection is too long to highlight.');
       return;
     }
+    // Where the card for Add Note opens when the highlight isn't painted: Show highlights on pages is off.
+    const selected = Array.from(range.getClientRects());
     const id = this.deps.newId();
     const made: Highlight = {
       id,
@@ -482,33 +519,37 @@ export class Highlighter {
     this.painter.add(made, text.range(quote.start, quote.end));
     this.added.set(id, Infinity);
     this.afterPaint();
-    let answered: Highlight;
-    try {
-      answered = await this.deps.ask({
-        kind: 'add-highlight',
-        highlight: { id, quote, text: quote.exact, color },
-      });
-    } catch (error) {
-      this.added.delete(id);
-      this.painter.remove(id);
+    // In its turn, so a card opened on the highlight meanwhile writes only once Marfa has it.
+    await this.inTurn(id, async () => {
+      let answered: Highlight;
+      try {
+        answered = await this.deps.ask({
+          kind: 'add-highlight',
+          highlight: { id, quote, text: quote.exact, color },
+        });
+      } catch (error) {
+        this.added.delete(id);
+        this.painter.remove(id);
+        if (this.ui.cardOpen === id) this.closeCard();
+        this.afterPaint();
+        this.ui.showBarProblem(wordsForFailure(error).words);
+        return;
+      }
+      this.added.set(id, this.generation + 1);
+      this.painter.update(id, answered);
       this.afterPaint();
-      this.ui.showBarProblem(wordsForFailure(error).words);
-      return;
-    }
-    this.added.set(id, this.generation + 1);
-    this.painter.update(id, answered);
-    this.afterPaint();
-    doc.getSelection()?.removeAllRanges();
-    this.selectionAt = null;
-    if (withNote) {
-      this.ui.hideBar();
-      const painted = this.painter.rangeOf(id);
-      const rects = painted === null ? [] : Array.from(painted.getClientRects());
-      const last = rects[rects.length - 1];
-      if (last !== undefined) this.openCard(id, last, last.right, true);
-    } else {
-      this.ui.showSaved();
-    }
+      doc.getSelection()?.removeAllRanges();
+      this.selectionAt = null;
+      if (withNote) {
+        this.ui.hideBar();
+        const painted = this.painter.rangeOf(id);
+        const rects = painted === null ? selected : Array.from(painted.getClientRects());
+        const last = rects[rects.length - 1];
+        if (last !== undefined) this.openCard(id, last, last.right, true);
+      } else {
+        this.ui.showSaved();
+      }
+    });
   }
 
   private clicked(event: MouseEvent): void {
@@ -536,11 +577,10 @@ export class Highlighter {
 
   private openCard(id: string, line: DOMRect, x: number, focusNote: boolean): void {
     const highlight = this.painter.get(id);
-    const range = this.painter.rangeOf(id);
-    if (highlight === undefined || range === null) return;
+    if (highlight === undefined) return;
     this.closeCard();
     this.hideBar();
-    const startedAt = range.getBoundingClientRect();
+    const startedAt = this.painter.rangeOf(id)?.getBoundingClientRect() ?? line;
     const opened = { left: line.left, top: line.top, width: line.width, height: line.height };
     // The card keeps its place against the highlight as the page scrolls under it.
     const place = (size: Size) => {
@@ -593,14 +633,14 @@ export class Highlighter {
 
   private change(id: string, change: HighlightChange): Promise<void> {
     const before = this.painter.get(id);
-    if (before === undefined) return Promise.resolve();
     if (change.field === 'color') {
+      if (before === undefined) return Promise.resolve();
       this.painter.update(id, { color: change.color });
       this.ui.setColor(change.color);
       this.afterPaint();
     }
     return this.inTurn(id, async () => {
-      const known = this.painter.get(id)?.version ?? before.version;
+      const known = this.painter.get(id)?.version ?? before?.version;
       try {
         const edited = await this.deps.ask({ kind: 'change-highlight', id, change });
         this.painter.update(id, {
@@ -608,10 +648,10 @@ export class Highlighter {
           ...(change.field === 'color' ? { color: change.color } : { note: change.note }),
         });
         this.sayIn(id, null);
-        if (changedElsewhere(known, edited.version)) await this.catchUp(id);
+        if (known !== undefined && changedElsewhere(known, edited.version)) await this.catchUp(id);
       } catch (error) {
         this.failed(id, error, () => void this.change(id, change));
-        if (change.field === 'color') {
+        if (change.field === 'color' && before !== undefined) {
           this.painter.update(id, { color: before.color });
           if (this.ui.cardOpen === id) this.ui.setColor(before.color);
         }
@@ -635,8 +675,6 @@ export class Highlighter {
   }
 
   private remove(id: string): Promise<void> {
-    // A note still to be written goes with the highlight.
-    if (this.notes?.id === id) this.notes = null;
     return this.inTurn(id, async () => {
       try {
         await this.deps.ask({ kind: 'delete-highlight', id });
@@ -644,11 +682,12 @@ export class Highlighter {
         this.failed(id, error, () => void this.remove(id));
         return;
       }
-      this.painter.remove(id);
-      if (this.ui.cardOpen === id) {
+      if (this.notes?.id === id) {
+        this.notes.later.cancel();
         this.notes = null;
-        this.ui.closeCard();
       }
+      this.painter.remove(id);
+      if (this.ui.cardOpen === id) this.ui.closeCard();
       this.afterPaint();
     });
   }
@@ -665,6 +704,19 @@ export class Highlighter {
   private sayIn(id: string, said: Said | null): void {
     if (this.ui.cardOpen === id) this.ui.say(said);
   }
+}
+
+/** Where a selection starts and ends, to tell whether a press changed it. */
+type Ends = readonly [Node | null, number, Node | null, number];
+
+function endsOf(selection: Selection | null): Ends {
+  return selection === null
+    ? [null, 0, null, 0]
+    : [selection.anchorNode, selection.anchorOffset, selection.focusNode, selection.focusOffset];
+}
+
+function sameEnds(one: Ends, other: Ends): boolean {
+  return one.every((end, index) => end === other[index]);
 }
 
 function placeCardAt(line: Box, x: number, size: Size): { left: number; top: number } {

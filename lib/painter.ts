@@ -24,7 +24,10 @@ export interface PainterDeps {
   root: () => Element | null;
   /** The highlights Chrome paints at a point (`highlightsFromPoint`), where Chrome has it. */
   fromPoint?: (x: number, y: number) => { ranges: readonly unknown[] }[];
-  /** The caret position at a point, used without `fromPoint`. */
+  /**
+   * The caret position at a point, used where `fromPoint` finds none of ours: Chrome 161's
+   * `highlightsFromPoint` finds nothing while a device scale factor is emulated, as in DevTools.
+   */
   caretAt?: (x: number, y: number) => { node: Node; offset: number } | null;
 }
 
@@ -143,29 +146,33 @@ export class Painter {
 
   /** The newest highlight painted at the point, or `null`. */
   at(x: number, y: number): Highlight | null {
-    const found: Painted[] = [];
-    if (this.deps.fromPoint !== undefined) {
-      for (const { ranges } of this.deps.fromPoint(x, y)) {
-        for (const range of ranges) {
-          const id = this.byRange.get(range as Range);
-          const entry = id === undefined ? undefined : this.painted.get(id);
-          if (entry !== undefined) found.push(entry);
-        }
-      }
-    } else {
-      const caret = this.deps.caretAt?.(x, y) ?? null;
-      if (caret === null) return null;
-      for (const entry of this.painted.values()) {
-        const { range } = entry;
-        if (range === null || !range.isPointInRange(caret.node, caret.offset)) continue;
-        const rects = Array.from(range.getClientRects());
-        if (rects.some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)) {
-          found.push(entry);
-        }
-      }
-    }
+    const found = this.fromPoint(x, y);
+    if (found.length === 0) found.push(...this.fromCaret(x, y));
     found.sort((one, other) => other.highlight.createdAt.localeCompare(one.highlight.createdAt));
     return found[0]?.highlight ?? null;
+  }
+
+  private fromPoint(x: number, y: number): Painted[] {
+    const found: Painted[] = [];
+    for (const { ranges } of this.deps.fromPoint?.(x, y) ?? []) {
+      for (const range of ranges) {
+        const id = this.byRange.get(range as Range);
+        const entry = id === undefined ? undefined : this.painted.get(id);
+        if (entry !== undefined) found.push(entry);
+      }
+    }
+    return found;
+  }
+
+  private fromCaret(x: number, y: number): Painted[] {
+    const caret = this.deps.caretAt?.(x, y) ?? null;
+    if (caret === null) return [];
+    return [...this.painted.values()].filter(({ range }) => {
+      if (range === null || !range.isPointInRange(caret.node, caret.offset)) return false;
+      return Array.from(range.getClientRects()).some(
+        (r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom,
+      );
+    });
   }
 
   /** Puts back any registry entry the page took out. */

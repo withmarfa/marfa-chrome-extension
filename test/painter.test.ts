@@ -84,6 +84,18 @@ describe('painting a page’s highlights', () => {
     expect(painted('yellow')).toEqual(['arrive rested']);
   });
 
+  it('waits for words it finds only in text the page never shows', () => {
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      '<script>later.innerHTML = "<p>They want to arrive rested.</p>";</script>',
+    );
+    painter.show([highlight('1', 'They want to arrive rested.')]);
+    expect(painter.unpainted).toBe(1);
+    document.body.insertAdjacentHTML('beforeend', '<p>They want to arrive rested.</p>');
+    expect(painter.repaint()).toBe(1);
+    expect(painted('yellow')).toEqual(['They want to arrive rested.']);
+  });
+
   it('paints again when the page renders its text anew', () => {
     painter.show([highlight('1', 'its own drivers')]);
     document.body.innerHTML = ARTICLE;
@@ -173,11 +185,15 @@ describe('finding the highlight clicked', () => {
     expect(clicked.at(10, 10)).toBeNull();
   });
 
-  it('uses the caret position where Chrome can’t say what it paints at a point', () => {
+  it.each([
+    ['can’t say what it paints at a point', undefined],
+    ['finds nothing at the point', () => []],
+  ])('uses the caret position where Chrome %s', (_, fromPoint) => {
     const clicked = new Painter({
       registry,
       newSet: () => new FakeSet(),
       root: () => document.body,
+      fromPoint,
       caretAt: () => {
         const range = rangeOf('drivers');
         return { node: range.startContainer, offset: range.startOffset + 2 };

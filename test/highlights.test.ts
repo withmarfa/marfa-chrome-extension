@@ -17,7 +17,7 @@ import { DEFAULT_HIGHLIGHTS, defaultKind, type Settings } from '../lib/settings'
 import { KINDS } from '../lib/sources';
 import { typeCatalog } from '../lib/types';
 import { WrittenText } from '../lib/written';
-import { itemStore, MemoryArea, testMarfa } from './fakes';
+import { itemStore, json, MemoryArea, testMarfa } from './fakes';
 import { SHIPPED } from './fixtures/types';
 
 const PAGE = '019b2f00-0000-7000-8000-00000000aaaa';
@@ -314,7 +314,7 @@ describe('the Bin, with a page’s highlights', () => {
     expect(writes(marfa).filter((write) => write.endsWith('/trash-named'))).toHaveLength(3);
     expect([...store.items.values()].filter((item) => item.state === 'trashed')).toHaveLength(47);
     const restored = await restorePage(marfa, binned.ids);
-    expect(restored.map((item) => item.id)).toEqual(binned.ids);
+    expect(restored.map((item) => item.id)).toEqual([...binned.ids.slice(1), PAGE]);
     expect(store.items.get(OTHER_PAGE)?.state).toBe('active');
     expect([...store.items.values()].every((item) => item.state === 'active')).toBe(true);
   });
@@ -326,11 +326,30 @@ describe('the Bin, with a page’s highlights', () => {
     await deleteHighlight(marfa, OTHER_PAGE);
     const restored = await restorePage(marfa, [PAGE]);
     expect(restored.map((item) => item.id)).toEqual([
-      PAGE,
       ...Array.from({ length: 24 }, (_, at) => id(at + 1)),
+      PAGE,
     ]);
     expect(store.items.get(id(25))?.state).toBe('trashed');
     expect(store.items.get(OTHER_PAGE)?.state).toBe('trashed');
+  });
+
+  it('brings the page back last, so Try Again after a failure still finds the rest', async () => {
+    const { store } = withHighlights(3);
+    let failOn: string | null = id(2);
+    const marfa = testMarfa((request) => {
+      if (failOn !== null && new URL(request.url).pathname === `/items/${failOn}/restore`) {
+        failOn = null;
+        return new Response(null, { status: 503 });
+      }
+      return store.handler(request);
+    });
+    const binned = await binPage(marfa, PAGE, (page) => binnedWith(marfa, page));
+    await expect(restorePage(marfa, binned.ids)).rejects.toThrow();
+    expect(store.items.get(PAGE)?.state).toBe('trashed');
+    expect(store.items.get(id(1))?.state).toBe('active');
+    const again = await restorePage(marfa, [PAGE]);
+    expect(again.map((item) => item.id)).toEqual([id(2), id(3), PAGE]);
+    expect([...store.items.values()].every((item) => item.state === 'active')).toBe(true);
   });
 
   it('restores every highlight in the Bin with a page Marfa trashed without a time', async () => {
@@ -347,8 +366,38 @@ describe('the Bin, with a page’s highlights', () => {
     const { store, marfa } = withHighlights(2);
     await deleteHighlight(marfa, id(1));
     const restored = await restorePage(marfa, [PAGE, id(2)]);
-    expect(restored.map((item) => item.id)).toEqual([PAGE, id(2)]);
+    expect(restored.map((item) => item.id)).toEqual([id(2), PAGE]);
     expect(store.items.get(id(1))?.state).toBe('trashed');
+  });
+});
+
+describe('the Bin, when the grant can’t read highlights', () => {
+  for (const code of ['type_not_permitted', 'edge_type_not_permitted']) {
+    it(`moves the page and brings it back alone on ${code}`, async () => {
+      const store = itemStore();
+      store.put({ id: PAGE, type: 'core.bookmark', properties: { url: 'https://a.example/' } });
+      const marfa = testMarfa((request) =>
+        new URL(request.url).searchParams.get('type') === 'core.highlight'
+          ? json({ error: { code, message: code } }, 403)
+          : store.handler(request),
+      );
+      const binned = await binPage(marfa, PAGE, (page) => binnedWith(marfa, page));
+      expect(binned).toEqual({ ids: [PAGE] });
+      expect(store.items.get(PAGE)?.state).toBe('trashed');
+      const restored = await restorePage(marfa, [PAGE]);
+      expect(restored.map((item) => item.id)).toEqual([PAGE]);
+      expect(store.items.get(PAGE)?.state).toBe('active');
+    });
+  }
+
+  it('still fails on any other refusal', async () => {
+    const { store } = setUp();
+    const marfa = testMarfa((request) =>
+      new URL(request.url).searchParams.get('type') === 'core.highlight'
+        ? json({ error: { code: 'forbidden', message: 'No.' } }, 403)
+        : store.handler(request),
+    );
+    await expect(binnedWith(marfa, PAGE)).rejects.toThrow();
   });
 });
 

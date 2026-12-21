@@ -443,7 +443,7 @@ function alreadyRestored(error: unknown): boolean {
   );
 }
 
-/** Undo of Move to Bin: each item comes back alone, the page first. An item already out of the Bin counts as restored. */
+/** Undo of Move to Bin: each item comes back alone, in the order named. An item already out of the Bin counts as restored. */
 export async function restoreItems(marfa: Marfa, ids: string[]): Promise<SavedItem[]> {
   const restored: SavedItem[] = [];
   for (const id of ids) {

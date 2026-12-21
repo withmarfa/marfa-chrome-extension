@@ -1,6 +1,6 @@
 import type { components } from '@withmarfa/client';
 import type { Anchor, Quote } from './anchor';
-import type { Marfa } from './marfa';
+import { RefusedError, type Marfa } from './marfa';
 import type { HighlightChange } from './messages';
 import { mapItem } from './mapping';
 import { asSelection } from './page-read';
@@ -122,6 +122,25 @@ async function listOf(marfa: Marfa, pageId: string, state: string): Promise<Item
     cursor = page.next_cursor ?? undefined;
   } while (cursor !== undefined);
   return items;
+}
+
+/** Marfa refused because the grant can't read highlights or their edge to the page, so there are none to see. */
+function cantRead(error: unknown): boolean {
+  return (
+    error instanceof RefusedError &&
+    error.status === 403 &&
+    (error.code === 'type_not_permitted' || error.code === 'edge_type_not_permitted')
+  );
+}
+
+/** As `listOf`, with none when the grant can't read them, so the page moves without them. */
+async function listReadable(marfa: Marfa, pageId: string, state: string): Promise<Item[]> {
+  try {
+    return await listOf(marfa, pageId, state);
+  } catch (error) {
+    if (cantRead(error)) return [];
+    throw error;
+  }
 }
 
 /** The page's highlights out of the Bin, in the page's order. */
@@ -247,24 +266,40 @@ export async function deleteHighlight(marfa: Marfa, id: string): Promise<void> {
 
 /** The page's highlights out of the Bin, which go to the Bin with it. */
 export async function binnedWith(marfa: Marfa, pageId: string): Promise<string[]> {
-  return (await listOf(marfa, pageId, 'active,archived')).map((item) => item.id);
+  return (await listReadable(marfa, pageId, 'active,archived')).map((item) => item.id);
+}
+
+/** An active highlight of the page at the same quote and place, which a highlight sent again after a lost answer finds. */
+export async function sameHighlight(
+  marfa: Marfa,
+  pageId: string,
+  quote: Pick<Quote, 'exact' | 'start'>,
+): Promise<string | null> {
+  const found = (await listReadable(marfa, pageId, 'active')).find((item) => {
+    const anchor = anchorOf(item.properties);
+    return anchor?.exact === quote.exact && anchor.start === quote.start;
+  });
+  return found?.id ?? null;
 }
 
 /**
- * Restores the page, then its highlights: those named, and those that went to the Bin with it or after it, so
+ * Restores the page's highlights, then the page: those named, and those that went to the Bin with it or after it, so
  * Restore on a page found in the Bin brings them back too. A page Marfa trashed without a time takes every highlight
- * in the Bin. A page already out of the Bin takes only those named.
+ * in the Bin. A page already out of the Bin takes only those named. The page comes back last, so after a failure
+ * Try Again still finds it in the Bin and brings back the rest.
  */
 export async function restorePage(marfa: Marfa, ids: string[]): Promise<SavedItem[]> {
   const [pageId] = ids;
   if (pageId === undefined) return [];
   const page = await readItem(marfa, pageId, 'any');
-  const binned = page.state === 'trashed' ? await listOf(marfa, pageId, 'trashed') : [];
+  const binned = page.state === 'trashed' ? await listReadable(marfa, pageId, 'trashed') : [];
   const since = page.trashed_at === null ? null : Date.parse(page.trashed_at);
   const withPage = binned
     .filter(
       (item) => since === null || item.trashed_at === null || Date.parse(item.trashed_at) >= since,
     )
     .map((item) => item.id);
-  return restoreItems(marfa, [...new Set([...ids, ...withPage])]);
+  const highlights = new Set([...ids, ...withPage]);
+  highlights.delete(pageId);
+  return restoreItems(marfa, [...highlights, pageId]);
 }

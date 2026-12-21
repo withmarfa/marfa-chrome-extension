@@ -1,0 +1,138 @@
+// @vitest-environment jsdom
+import { describe, expect, it } from 'vitest';
+import { placeBar, placeCard, selectionKind, showsBar, type BarConditions } from '../lib/bar';
+
+const SHOWN: BarConditions = {
+  saved: true,
+  showBarOnSelection: true,
+  highlightKind: true,
+  selection: 'text',
+};
+
+describe('when the bar shows', () => {
+  it('shows for text selected on a saved page', () => {
+    expect(showsBar(SHOWN)).toBe(true);
+  });
+
+  it('never shows on a page that isn’t saved', () => {
+    expect(showsBar({ ...SHOWN, saved: false })).toBe(false);
+  });
+
+  it('never shows while Show the bar when you select text is off', () => {
+    expect(showsBar({ ...SHOWN, showBarOnSelection: false })).toBe(false);
+  });
+
+  it('never shows while the Highlight kind is off', () => {
+    expect(showsBar({ ...SHOWN, highlightKind: false })).toBe(false);
+  });
+
+  it('never shows for nothing selected, or for a selection in a field or editable text', () => {
+    expect(showsBar({ ...SHOWN, selection: 'none' })).toBe(false);
+    expect(showsBar({ ...SHOWN, selection: 'editable' })).toBe(false);
+  });
+});
+
+function page(html: string): Document {
+  document.body.innerHTML = html;
+  return document;
+}
+
+function textIn(doc: Document, selector: string): Node {
+  const text = doc.querySelector(selector)?.firstChild;
+  if (!text) throw new Error(`No text in ${selector}`);
+  return text;
+}
+
+function select(doc: Document, node: Node, start: number, end: number): void {
+  const range = doc.createRange();
+  range.setStart(node, start);
+  range.setEnd(node, end);
+  const selection = doc.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+}
+
+describe('what kind of selection it is', () => {
+  it('reads text selected in the page', () => {
+    const doc = page('<p>Each country runs its own tracks.</p>');
+    select(doc, textIn(doc, 'p'), 0, 12);
+    expect(selectionKind(doc)).toBe('text');
+  });
+
+  it('reads nothing when the selection is collapsed or only whitespace', () => {
+    const doc = page('<p>Each   country</p>');
+    select(doc, textIn(doc, 'p'), 3, 3);
+    expect(selectionKind(doc)).toBe('none');
+    select(doc, textIn(doc, 'p'), 4, 7);
+    expect(selectionKind(doc)).toBe('none');
+  });
+
+  it('reads a selection in a field as editable', () => {
+    const doc = page('<input value="Each country"><p>Text</p>');
+    const input = doc.querySelector('input');
+    if (input === null) throw new Error('No input');
+    input.focus();
+    input.setSelectionRange(0, 4);
+    expect(selectionKind(doc)).toBe('editable');
+  });
+
+  it('reads a selection in editable text as editable', () => {
+    const doc = page('<div contenteditable="true"><p>Each country</p></div>');
+    select(doc, textIn(doc, 'p'), 0, 4);
+    expect(selectionKind(doc)).toBe('editable');
+  });
+
+  it('reads a page in design mode as editable', () => {
+    const doc = page('<p>Each country</p>');
+    select(doc, textIn(doc, 'p'), 0, 4);
+    doc.designMode = 'on';
+    try {
+      expect(selectionKind(doc)).toBe('editable');
+    } finally {
+      doc.designMode = 'off';
+    }
+  });
+});
+
+const VIEW = { width: 1280, height: 715 };
+
+describe('where the bar goes', () => {
+  const bar = { width: 230, height: 36 };
+
+  it('sits above the first line, centered on it', () => {
+    const first = { left: 800, top: 300, width: 200, height: 31 };
+    expect(placeBar(first, first, bar, VIEW)).toEqual({ left: 785, top: 256 });
+  });
+
+  it('goes below the last line when there is no room above', () => {
+    const first = { left: 800, top: 20, width: 200, height: 31 };
+    const last = { left: 300, top: 51, width: 400, height: 31 };
+    expect(placeBar(first, last, bar, VIEW)).toEqual({ left: 385, top: 90 });
+  });
+
+  it('stays inside the window', () => {
+    const first = { left: 1200, top: 300, width: 200, height: 31 };
+    expect(placeBar(first, first, bar, VIEW).left).toBe(1280 - 8 - 230);
+    const left = { left: -50, top: 300, width: 60, height: 31 };
+    expect(placeBar(left, left, bar, VIEW).left).toBe(8);
+  });
+});
+
+describe('where the card goes', () => {
+  const card = { width: 300, height: 120 };
+
+  it('opens below the clicked line, a little left of the click', () => {
+    const line = { left: 567, top: 250, width: 800, height: 31 };
+    expect(placeCard(line, 637, card, VIEW)).toEqual({ left: 557, top: 289 });
+  });
+
+  it('opens above the line when there is no room below', () => {
+    const line = { left: 567, top: 650, width: 800, height: 31 };
+    expect(placeCard(line, 637, card, VIEW)).toEqual({ left: 557, top: 522 });
+  });
+
+  it('stays inside the window', () => {
+    const line = { left: 567, top: 250, width: 800, height: 31 };
+    expect(placeCard(line, 1270, card, VIEW).left).toBe(1280 - 8 - 300);
+  });
+});

@@ -534,7 +534,7 @@ select:focus-visible + *,
   --bar: rgb(165 80 167);
 }
 .highlight[data-color='pink'] {
-  --bar: rgb(255 45 85);
+  --bar: rgb(247 79 158);
 }
 
 .highlight > div {

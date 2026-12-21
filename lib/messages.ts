@@ -98,6 +98,15 @@ export type Answer = <R extends Request>(request: R, tab?: FromTab) => Promise<A
 export type Reply<K extends Request['kind']> =
   { ok: true; value: Answers[K] } | { ok: false; problem: Problem | null; signedOut?: boolean };
 
+/** What the worker tells the highlighter in a tab: read the page's highlights again, or the tab's address changed. */
+export type ToHighlighter =
+  { kind: 'marfa-for-chrome.refresh' } | { kind: 'marfa-for-chrome.navigated' };
+
+export function isToHighlighter(message: unknown): message is ToHighlighter {
+  const kind = (message as { kind?: unknown } | null)?.kind;
+  return kind === 'marfa-for-chrome.refresh' || kind === 'marfa-for-chrome.navigated';
+}
+
 /** Thrown in a page when the worker answered with a refusal. */
 export class AskError extends Error {
   constructor(

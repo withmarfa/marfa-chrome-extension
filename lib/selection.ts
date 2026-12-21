@@ -1,5 +1,5 @@
 import { createMarkdownContent } from '@defuddle/markdown';
-import { PageText, type Quote } from './anchor';
+import { MOST_QUOTE, PageText, type Quote } from './anchor';
 
 /** Why the page's selection can't become a highlight. */
 export type Unselected = 'none' | 'blank' | 'field' | 'editable' | 'frame' | 'too-long';
@@ -8,9 +8,6 @@ export type Unselected = 'none' | 'blank' | 'field' | 'editable' | 'frame' | 'to
 export type Selection = { quote: Quote; text: string } | { quote: null; reason: Unselected };
 
 export const NO_SELECTION: Selection = { quote: null, reason: 'none' };
-
-/** The longest quote a `core.highlight` holds: Marfa's limit for a string field. */
-export const MOST_QUOTE = 100_000;
 
 function inField(element: Element | null): boolean {
   if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement)) {

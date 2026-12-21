@@ -1,5 +1,5 @@
 import type { components } from '@withmarfa/client';
-import type { Anchor, Quote } from './anchor';
+import { MOST_QUOTE, type Anchor, type Quote } from './anchor';
 import { RefusedError, type Marfa } from './marfa';
 import type { HighlightChange } from './messages';
 import { mapItem } from './mapping';
@@ -14,7 +14,6 @@ import {
   type SaveContext,
   type SavedItem,
 } from './save';
-import { MOST_QUOTE } from './selection';
 import { COLORS, isItemId, type Color, type Settings } from './settings';
 import type { Values } from './sources';
 import type { Catalog } from './types';

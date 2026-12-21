@@ -43,6 +43,26 @@ describe('writing typed settings later', () => {
     expect(later.pending).toBe(false);
   });
 
+  it('writes nothing it was told to drop', async () => {
+    const timers = fakeTimers();
+    const written: string[] = [];
+    const later = new Later(
+      (value: string) => {
+        written.push(value);
+        return Promise.resolve();
+      },
+      400,
+      () => undefined,
+      timers,
+    );
+    later.set('gone');
+    later.cancel();
+    expect(later.pending).toBe(false);
+    timers.fire();
+    await later.flush();
+    expect(written).toEqual([]);
+  });
+
   it('writes at once when flushed, and never an older value after a newer one', async () => {
     const timers = fakeTimers();
     const written: string[] = [];

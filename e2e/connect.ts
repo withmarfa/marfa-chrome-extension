@@ -3,7 +3,7 @@
 // sites turns off, and the problems the Connect page names. Run `pnpm build`, then `pnpm test:e2e` with
 // MARFA_E2E_URL, MARFA_E2E_USERNAME and MARFA_E2E_PASSWORD set for a throwaway Marfa whose owner signs in with
 // a password (e2e/README.md).
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page, Worker, BrowserContext } from 'playwright';
@@ -13,6 +13,7 @@ import {
   check,
   EXTENSION_ID,
   extensionCopy,
+  grantedThenOptional,
   launch,
   listen,
   MARFA,
@@ -42,24 +43,6 @@ const PROBE = {
     (items) => { document.title = 'read ' + JSON.stringify(items); },
     (error) => { document.title = 'refused ' + error.message; });`,
 };
-
-// A copy granted `hosts` at install and then asking for them only as optional, so they stay active as a grant
-// at run time would. Chrome counts them as never granted at run time, though, so asking again for one that was
-// removed would show a prompt, which a test can't answer.
-async function grantedThenOptional(folder: string, hosts: string[]): Promise<BrowserContext> {
-  const extension = await extensionCopy(join(folder, 'extension'), hosts);
-  const profile = join(folder, 'profile');
-  const installing = await launch(profile, extension);
-  await workerOf(installing);
-  await installing.close();
-  const manifestPath = join(extension, 'manifest.json');
-  const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as Record<string, unknown>;
-  delete manifest.host_permissions;
-  await writeFile(manifestPath, JSON.stringify(manifest));
-  const context = await launch(profile, extension);
-  await workerOf(context);
-  return context;
-}
 
 async function activeOrigins(page: Page): Promise<string[]> {
   return page.evaluate(async () => (await chrome.permissions.getAll()).origins ?? []);

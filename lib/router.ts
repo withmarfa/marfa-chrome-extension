@@ -7,7 +7,7 @@ export interface Sender {
   id?: string;
   url?: string;
   frameId?: number;
-  tab?: { id?: number };
+  tab?: { id?: number; url?: string };
 }
 
 /** The tab a content script's message came from, and the address of the page it is in, as Chrome gives them. */
@@ -43,10 +43,20 @@ function senderOf(
   if (sender.id !== extension.id) return null;
   if (sender.url?.startsWith(extension.origin)) return { from: 'page' };
   const tabId = sender.tab?.id;
-  const { url } = sender;
+  // `sender.url` stays the address the page loaded at after `history.pushState`; the tab's is the one it shows.
+  const url = sender.tab?.url ?? sender.url;
   if (sender.frameId !== 0 || typeof tabId !== 'number' || url === undefined) return null;
-  if (!/^https?:/i.test(url)) return null;
+  if (!/^https?:/i.test(url) || !sameOrigin(url, sender.url)) return null;
   return { from: 'content', tab: { tabId, url } };
+}
+
+function sameOrigin(one: string, other: string | undefined): boolean {
+  return (
+    other !== undefined &&
+    URL.canParse(one) &&
+    URL.canParse(other) &&
+    new URL(one).origin === new URL(other).origin
+  );
 }
 
 /** The worker's `runtime.onMessage` listener. */

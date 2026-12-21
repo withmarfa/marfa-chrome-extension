@@ -185,6 +185,25 @@ export async function loadSettings(sync: SyncArea): Promise<Settings> {
   };
 }
 
+/** The keys whose change reaches the highlighter on open pages. */
+export const ON_PAGE_KEYS: readonly string[] = [HIGHLIGHTS, kindKey('highlight')];
+
+/** What the highlighter on a page reads of Settings: the Highlights section, and whether the Highlight kind is on. */
+export async function loadOnPage(
+  sync: Pick<SyncArea, 'get'>,
+): Promise<{ highlights: HighlightOptions; highlightKind: boolean }> {
+  let stored: Record<string, unknown> = {};
+  try {
+    stored = record(await sync.get([...ON_PAGE_KEYS]));
+  } catch {
+    // As in loadSettings: what can't be read takes its default.
+  }
+  return {
+    highlights: readHighlights(stored[HIGHLIGHTS]),
+    highlightKind: readKind('highlight', stored[kindKey('highlight')]).enabled,
+  };
+}
+
 /** A setting too large for one key of `storage.sync`, such as a very long template. */
 export class TooLargeError extends Error {
   constructor(readonly bytes: number) {

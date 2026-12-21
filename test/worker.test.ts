@@ -11,6 +11,8 @@ const deps = {
   sync: { get: vi.fn(), set: vi.fn() },
   readPage: vi.fn(),
   showIcon: vi.fn(),
+  paint: vi.fn(() => Promise.resolve()),
+  paintSamePage: vi.fn(() => Promise.resolve()),
   image: vi.fn(),
   written: new WrittenText(new MemoryArea()),
   ...lookupMemory(),
@@ -401,6 +403,47 @@ describe('the worker’s saving answers', () => {
     expect(store.items.get(left)?.state).toBe('trashed');
   });
 
+  it('has the tab paint its highlights again after a save, a move to the Bin and an undo', async () => {
+    const paint = vi.fn(() => Promise.resolve());
+    const { ask } = connected(
+      (request) => {
+        if (request.url.endsWith('/restore')) return stored('core.bookmark');
+        if (new URL(request.url).pathname === '/items' && request.method === 'GET') {
+          return json({ data: [], next_cursor: null });
+        }
+        return request.method === 'GET'
+          ? stored('core.bookmark', 'trashed')
+          : stored('core.bookmark');
+      },
+      [],
+      { paint },
+    );
+    await ask({ kind: 'save-page', tabId: 7, page: PAGE, draft: DRAFT });
+    expect(paint).toHaveBeenLastCalledWith(7);
+    await ask({ kind: 'bin', tabId: 8, address: STORY.address, id: ID });
+    expect(paint).toHaveBeenLastCalledWith(8);
+    await ask({ kind: 'restore', tabId: 9, address: STORY.address, ids: [ID] });
+    expect(paint).toHaveBeenLastCalledWith(9);
+  });
+
+  it('has the tab paint a saved page’s highlights when the popup finds it, and nothing for a new page', async () => {
+    const paint = vi.fn(() => Promise.resolve());
+    const found = { id: ID, type: 'core.bookmark', title: null, state: 'active', fields: ['url'] };
+    await connected(() => stored('core.bookmark'), [found], { paint }).ask({
+      kind: 'lookup',
+      tabId: 7,
+      page: STORY,
+    });
+    expect(paint).toHaveBeenCalledWith(7);
+    paint.mockClear();
+    await connected(() => stored('core.bookmark'), [], { paint }).ask({
+      kind: 'lookup',
+      tabId: 7,
+      page: STORY,
+    });
+    expect(paint).not.toHaveBeenCalled();
+  });
+
   it('finishes a save the popup no longer waits for', async () => {
     let answer!: () => void;
     const reply = new Promise<void>((resolve) => (answer = resolve));
@@ -553,7 +596,11 @@ describe('what a content script may ask', () => {
     };
   }
 
-  function onPage({ saved = true, address = STORY.address } = {}) {
+  function onPage({
+    saved = true,
+    address = STORY.address,
+    more = {},
+  }: { saved?: boolean; address?: string; more?: Partial<WorkerDeps> } = {}) {
     const store = itemStore();
     store.put({ id: ID, type: 'core.bookmark', properties: { url: STORY.address } });
     store.put({ id: OTHER, type: 'core.bookmark', properties: { url: 'https://other.example/' } });
@@ -565,7 +612,7 @@ describe('what a content script may ask', () => {
     const readPage = vi.fn(() =>
       Promise.resolve({ readable: true as const, page: { ...PAGE, address } }),
     );
-    const worker = connected(store.handler, found, { readPage });
+    const worker = connected(store.handler, found, { readPage, ...more });
     const writes = () =>
       worker.sent.filter(
         (request) => request.method !== 'GET' && !request.url.endsWith('/items/addresses'),
@@ -603,6 +650,34 @@ describe('what a content script may ask', () => {
     expect(unsaved.writes()).toEqual([]);
   });
 
+  it('saves the selection’s Markdown when the page’s selection is still the quote sent', async () => {
+    const made = { id: '019b2f00-0000-7000-8000-000000000044', quote, text: 'A story' };
+    const { ask, store, readPage } = onPage();
+    readPage.mockImplementation(() =>
+      Promise.resolve({
+        readable: true as const,
+        page: { ...PAGE, selection: { quote, text: '**A story**' } },
+      }),
+    );
+    await ask({ kind: 'add-highlight', highlight: made }, TAB);
+    expect(readPage).toHaveBeenLastCalledWith(7, { article: false, selection: true });
+    expect(store.items.get(made.id)?.properties.text).toBe('**A story**');
+  });
+
+  it('saves the text sent when the page’s selection has moved on', async () => {
+    const made = { id: '019b2f00-0000-7000-8000-000000000055', quote, text: 'A story' };
+    const { ask, store, readPage } = onPage();
+    const elsewhere = { ...quote, start: 40, end: 47 };
+    readPage.mockImplementation(() =>
+      Promise.resolve({
+        readable: true as const,
+        page: { ...PAGE, selection: { quote: elsewhere, text: '**Not this**' } },
+      }),
+    );
+    await ask({ kind: 'add-highlight', highlight: made }, TAB);
+    expect(store.items.get(made.id)?.properties.text).toBe('A story');
+  });
+
   it('refuses a new highlight whose ID is another page’s highlight', async () => {
     const { ask, store, theirs } = onPage();
     const before = structuredClone(theirs);
@@ -631,6 +706,22 @@ describe('what a content script may ask', () => {
     expect(store.items.get(ours.id)?.properties.color).toBe('pink');
     expect(await ask({ kind: 'delete-highlight', id: ours.id }, TAB)).toBeNull();
     expect(store.items.get(ours.id)?.state).toBe('trashed');
+  });
+
+  it('has the page’s other tabs paint again after each highlight it writes, not after a refusal', async () => {
+    const paintSamePage = vi.fn(() => Promise.resolve());
+    const { ask, ours, theirs } = onPage({ more: { paintSamePage } });
+    const made = { id: '019b2f00-0000-7000-8000-000000000066', quote, text: 'A story' };
+    await ask({ kind: 'add-highlight', highlight: made }, TAB);
+    await ask(
+      { kind: 'change-highlight', id: ours.id, change: { field: 'note', note: 'Why' } },
+      TAB,
+    );
+    await ask({ kind: 'delete-highlight', id: ours.id }, TAB);
+    expect(paintSamePage.mock.calls).toEqual([[TAB], [TAB], [TAB]]);
+    paintSamePage.mockClear();
+    await expect(ask({ kind: 'delete-highlight', id: theirs.id }, TAB)).rejects.toThrow();
+    expect(paintSamePage).not.toHaveBeenCalled();
   });
 
   it('refuses what is not a highlight’s change, before asking Marfa anything', async () => {

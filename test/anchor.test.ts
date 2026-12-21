@@ -130,6 +130,22 @@ describe('anchoring a quote', () => {
     expect(edited.body.textContent.slice(25, 42)).toBe('Second: repeat me');
   });
 
+  it('counts text the page never shows, but never finds a quote there', () => {
+    const quote = { exact: 'arrive rested', prefix: '', suffix: '' };
+    const doc = page(
+      '<script>const words = "arrive rested";</script><style>p::after { content: "arrive rested"; }</style>' +
+        '<p>They want to arrive rested.</p>',
+    );
+    expect(doc.body.textContent.indexOf('arrive rested')).toBe(15);
+    const shown = doc.body.textContent.lastIndexOf('arrive rested');
+    expect(PageText.of(doc.body).find(quote)).toEqual({ start: shown, end: shown + 13 });
+    expect(PageText.of(doc.body).find({ ...quote, start: 15 })).toEqual({
+      start: shown,
+      end: shown + 13,
+    });
+    expect(PageText.of(page('<script>"arrive rested"</script>').body).find(quote)).toBeNull();
+  });
+
   it('finds it across text nodes and elements, and gives back a range of the passage', () => {
     const doc = page('<p>Start <b>bold <i>both</i></b> end</p>');
     const quote = described(doc, select(doc, 'bold', 'end'));

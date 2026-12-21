@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
-import { MOST_QUOTE, readSelection } from '../lib/selection';
+import { MOST_QUOTE } from '../lib/anchor';
+import { readSelection } from '../lib/selection';
 
 const ADDRESS = 'https://example.com/story';
 

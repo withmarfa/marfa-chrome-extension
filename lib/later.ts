@@ -37,6 +37,13 @@ export class Later<T> {
     this.handle = this.timers.set(() => void this.flush(), this.ms);
   }
 
+  /** Drops what waits, unwritten. */
+  cancel(): void {
+    if (this.handle !== null) this.timers.clear(this.handle);
+    this.handle = null;
+    this.value = null;
+  }
+
   /** Writes now what waits, and settles once every write so far has. */
   flush(): Promise<void> {
     if (this.handle !== null) this.timers.clear(this.handle);

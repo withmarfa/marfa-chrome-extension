@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { placeBar, placeCard, selectionKind, showsBar, type BarConditions } from '../lib/bar';
+import {
+  linesOf,
+  placeBar,
+  placeCard,
+  selectionKind,
+  showsBar,
+  type BarConditions,
+} from '../lib/bar';
 
 const SHOWN: BarConditions = {
   saved: true,
@@ -115,6 +122,32 @@ describe('where the bar goes', () => {
     expect(placeBar(first, first, bar, VIEW).left).toBe(1280 - 8 - 230);
     const left = { left: -50, top: 300, width: 60, height: 31 };
     expect(placeBar(left, left, bar, VIEW).left).toBe(8);
+  });
+});
+
+describe('the lines a selection covers', () => {
+  it('joins the boxes of one line, as bold words and links split it', () => {
+    const rects = [
+      { left: 490, top: 400, width: 18, height: 21 },
+      { left: 508, top: 400, width: 110, height: 21 },
+      { left: 618, top: 402, width: 60, height: 17 },
+      { left: 490, top: 426, width: 300, height: 21 },
+      { left: 490, top: 452, width: 140, height: 21 },
+      { left: 630, top: 450, width: 12, height: 12 },
+    ];
+    expect(linesOf(rects)).toEqual({
+      first: { left: 490, top: 400, width: 188, height: 21 },
+      last: { left: 490, top: 450, width: 152, height: 23 },
+    });
+  });
+
+  it('reads one box as both lines', () => {
+    const box = { left: 10, top: 20, width: 30, height: 18 };
+    expect(linesOf([box])).toEqual({ first: box, last: box });
+  });
+
+  it('has no lines without boxes', () => {
+    expect(linesOf([])).toBeNull();
   });
 });
 

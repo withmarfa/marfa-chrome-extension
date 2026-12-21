@@ -1,5 +1,5 @@
 import { MOST_QUOTE, PageText } from './anchor';
-import { placeCard, selectionKind, showsBar, type Box, type Size } from './bar';
+import { linesOf, placeCard, selectionKind, showsBar, type Box, type Size } from './bar';
 import { PAINT_BUDGET, RetryBudget } from './budget';
 import { paintRules } from './highlight-colors';
 import type { Highlight } from './highlights';
@@ -67,10 +67,10 @@ export function changedElsewhere(known: number, answered: number): boolean {
   return answered > known + 1;
 }
 
-function boxOf(rect: DOMRect | undefined): Box | null {
-  return rect === undefined
-    ? null
-    : { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+function boxesOf(range: Range): Box[] {
+  return Array.from(range.getClientRects())
+    .filter((rect) => rect.width > 0 || rect.height > 0)
+    .map((rect) => ({ left: rect.left, top: rect.top, width: rect.width, height: rect.height }));
 }
 
 const INTERACTIVE =
@@ -365,10 +365,8 @@ export class Highlighter {
       this.openCard(id, mark, mark.left + mark.width / 2, false);
     });
     if (this.selectionAt !== null && this.ui.barShown) {
-      const rects = this.selectionAt.getClientRects();
-      const first = boxOf(rects[0]);
-      const last = boxOf(rects[rects.length - 1]);
-      if (first !== null && last !== null) this.ui.moveBar(first, last);
+      const lines = linesOf(boxesOf(this.selectionAt));
+      if (lines !== null) this.ui.moveBar(lines.first, lines.last);
     }
     this.ui.reposition();
   }
@@ -469,12 +467,9 @@ export class Highlighter {
     // A selection the page's script made, rather than the owner's press, gets no bar.
     if (from === undefined || sameEnds(from, endsOf(selection))) return;
     const range = selection.getRangeAt(0);
-    const rects = Array.from(range.getClientRects()).filter(
-      (rect) => rect.width > 0 || rect.height > 0,
-    );
-    const first = boxOf(rects[0]);
-    const last = boxOf(rects[rects.length - 1]);
-    if (first === null || last === null) return;
+    const lines = linesOf(boxesOf(range));
+    if (lines === null) return;
+    const { first, last } = lines;
     this.selectionAt = range.cloneRange();
     let pressed = false;
     // One highlight from a bar: a double-click, or a second color pressed quickly, would make another.

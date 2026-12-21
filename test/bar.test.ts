@@ -4,6 +4,7 @@ import {
   linesOf,
   placeBar,
   placeCard,
+  placeMark,
   selectionKind,
   showsBar,
   type BarConditions,
@@ -167,5 +168,35 @@ describe('where the card goes', () => {
   it('stays inside the window', () => {
     const line = { left: 567, top: 250, width: 800, height: 31 };
     expect(placeCard(line, 1270, card, VIEW).left).toBe(1280 - 8 - 300);
+  });
+});
+
+describe('where a note mark goes', () => {
+  const end = { left: 300, top: 400, width: 200, height: 24 };
+
+  it('sits just after a highlight that ends its line', () => {
+    expect(placeMark(end, [], VIEW)).toEqual({ left: 503, top: 404 });
+  });
+
+  it('sits after the last text on the line, so it covers none', () => {
+    const after = [
+      { left: 500, top: 400, width: 60, height: 24 },
+      { left: 560, top: 402, width: 90, height: 20 },
+      { left: 120, top: 430, width: 500, height: 24 },
+    ];
+    expect(placeMark(end, after, VIEW)).toEqual({ left: 653, top: 404 });
+  });
+
+  it('ignores text on the lines below, and boxes with no width', () => {
+    const after = [
+      { left: 500, top: 400, width: 0, height: 24 },
+      { left: 120, top: 430, width: 900, height: 24 },
+    ];
+    expect(placeMark(end, after, VIEW)).toEqual({ left: 503, top: 404 });
+  });
+
+  it('stays inside the window', () => {
+    const after = [{ left: 500, top: 400, width: 775, height: 24 }];
+    expect(placeMark(end, after, VIEW).left).toBe(1280 - 2 - 12);
   });
 });

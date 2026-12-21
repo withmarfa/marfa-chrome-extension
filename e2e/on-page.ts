@@ -63,6 +63,7 @@ import {
   setHighlights,
   until,
   waitPart,
+  textUnder,
 } from './page-parts.ts';
 
 declare const chrome: typeof browser;
@@ -100,6 +101,11 @@ const SPA = {
 const PAGES: Record<string, () => string> = {
   '/article': () => story('background: #faf9f7; color: #1d1d1f;'),
   '/dark': () => story('background: #121214; color: #e8e8ea;'),
+  '/dense': () => `<title>A dense page</title>
+<style>body { margin: 0; background: #fff; color: #111; } @media (prefers-color-scheme: dark) {
+body { background: #121214; color: #e8e8ea; } } article { font: 13px/1.2 Helvetica, sans-serif;
+max-width: 520px; margin: 0 auto; padding: 24px 12px; text-align: justify; } p { margin: 0; }</style>
+</head><body><article>${Array.from({ length: 8 }, () => `<p>${STORY.join(' ')}</p>`).join('\n')}</article>`,
   '/unsaved': () => `<title>Never saved</title></head><body><p>Nobody saves this page.</p>`,
   '/hostile': () => `<title>A page that fights back</title>
 <style>* { all: unset; } p, span, mark, div { display: block; background: red !important; color: lime !important;
@@ -367,15 +373,18 @@ try {
   const mark = await waitPart(article.page, MARK);
   const bedRects = await rectsOf(article.page, dragged);
   const bedEnd = bedRects[bedRects.length - 1];
+  const covered = mark?.box != null ? await textUnder(article.page, mark.box) : null;
   check(
-    'a highlight with a note shows a note mark at its end',
+    'a highlight with a note shows a note mark on its last line, after it, covering no text',
     mark?.box != null &&
       bedEnd !== undefined &&
-      Math.abs(mark.box.x - bedEnd.right) < 8 &&
+      mark.box.x >= bedEnd.right &&
       mark.box.y >= bedEnd.top - 4 &&
-      mark.box.y <= bedEnd.bottom,
-    JSON.stringify({ mark: mark?.box, end: bedEnd }),
+      mark.box.y <= bedEnd.bottom &&
+      covered === '',
+    JSON.stringify({ mark: mark?.box, end: bedEnd, covered }),
   );
+  await shoot(article.page, 'note-mark');
   await press(article.page, MARK);
   check(
     'clicking the note mark opens the card with the note',
@@ -643,7 +652,40 @@ try {
   await dark.page.keyboard.type('Check the March fares.');
   await shoot(dark.page, '19-on-page-dark-card');
   await dark.page.keyboard.press('Escape');
+  const darkMark = await waitPart(dark.page, MARK);
+  const darkCovered = darkMark?.box != null ? await textUnder(dark.page, darkMark.box) : null;
+  check('on a dark page, the note mark covers no text', darkCovered === '', darkCovered ?? '');
+  await shoot(dark.page, 'note-mark-dark');
   await dark.page.close();
+
+  // A long page of dense, justified text, where a highlight's end is mid-line.
+  const dense = await tabOf(context, worker, '/dense');
+  const denseSaved = await saveWith(opener, worker, dense, BED);
+  if (denseSaved.id !== null) binned.push({ tab: dense, id: denseSaved.id });
+  await clickWords(dense.page, BED);
+  await waitPart(dense.page, CARD);
+  await press(dense.page, NOTE);
+  await dense.page.keyboard.type('Dense.');
+  await pause(1_000);
+  await dense.page.keyboard.press('Escape');
+  for (const scheme of ['light', 'dark'] as const) {
+    await dense.page.emulateMedia({ colorScheme: scheme });
+    const denseMark = await waitPart(dense.page, MARK);
+    const denseEnd = (await rectsOf(dense.page, BED)).at(-1);
+    const denseCovered = denseMark?.box != null ? await textUnder(dense.page, denseMark.box) : null;
+    check(
+      `on dense text (${scheme}), the note mark sits on the highlight's last line and covers no text`,
+      denseMark?.box != null &&
+        denseEnd !== undefined &&
+        denseMark.box.x >= denseEnd.right &&
+        denseMark.box.y + denseMark.box.height / 2 > denseEnd.top &&
+        denseMark.box.y + denseMark.box.height / 2 < denseEnd.bottom + 4 &&
+        denseCovered === '',
+      JSON.stringify({ mark: denseMark?.box, end: denseEnd, covered: denseCovered }),
+    );
+    await shoot(dense.page, `note-mark-dense-${scheme}`);
+  }
+  await dense.page.close();
 
   // A page whose CSS styles everything, hides our element and forces its colors.
   const hostile = await tabOf(context, worker, '/hostile');

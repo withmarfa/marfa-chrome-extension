@@ -1,5 +1,5 @@
 import { MOST_QUOTE, PageText } from './anchor';
-import { linesOf, placeCard, selectionKind, showsBar, type Box, type Size } from './bar';
+import { linesOf, placeCard, placeMark, selectionKind, showsBar, type Box, type Size } from './bar';
 import { PAINT_BUDGET, RetryBudget } from './budget';
 import { paintRules } from './highlight-colors';
 import type { Highlight } from './highlights';
@@ -60,10 +60,51 @@ export function changedElsewhere(known: number, answered: number): boolean {
   return answered > known + 1;
 }
 
+function boxOf(rect: DOMRect): Box {
+  return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+}
+
 function boxesOf(range: Range): Box[] {
   return Array.from(range.getClientRects())
     .filter((rect) => rect.width > 0 || rect.height > 0)
-    .map((rect) => ({ left: rect.left, top: rect.top, width: rect.width, height: rect.height }));
+    .map(boxOf);
+}
+
+function blockOf(node: Node): Element | null {
+  let element = node instanceof Element ? node : node.parentElement;
+  while (element !== null) {
+    const display = getComputedStyle(element).display;
+    if (!display.startsWith('inline') && display !== 'contents') return element;
+    element = element.parentElement;
+  }
+  return null;
+}
+
+/** How many text nodes after a highlight are read to find where its last line ends. */
+const MOST_AFTER = 100;
+
+/** The boxes of the text after `range` in its block, up to the first on a line below `end`. */
+function textAfter(range: Range, end: Box): Box[] {
+  const start = range.endContainer;
+  const block = blockOf(start);
+  if (block === null) return [];
+  const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+  walker.currentNode = start;
+  const piece = block.ownerDocument.createRange();
+  const boxes: Box[] = [];
+  let node: Node | null = start instanceof Text ? start : walker.nextNode();
+  for (let read = 0; node instanceof Text && read < MOST_AFTER; read++) {
+    if (range.comparePoint(node, node.length) === 1) {
+      piece.setStart(node, node === start ? range.endOffset : 0);
+      piece.setEnd(node, node.length);
+      for (const rect of Array.from(piece.getClientRects())) {
+        if (rect.top >= end.top + end.height / 2) return boxes;
+        boxes.push(boxOf(rect));
+      }
+    }
+    node = walker.nextNode();
+  }
+  return boxes;
 }
 
 const INTERACTIVE =
@@ -342,17 +383,17 @@ export class Highlighter {
   }
 
   private place(): void {
-    const height = innerHeight;
+    const view = { width: innerWidth, height: innerHeight };
     const marks = this.painter.noted().flatMap(({ highlight, range }) => {
       const rects = range.getClientRects();
       const last = rects[rects.length - 1];
-      if (last === undefined || last.bottom < 0 || last.top > height) return [];
+      if (last === undefined || last.bottom < 0 || last.top > view.height) return [];
+      const end = boxOf(last);
       return [
         {
           id: highlight.id,
           color: highlight.color,
-          left: last.right + 3,
-          top: last.bottom - last.height / 2 - 8,
+          ...placeMark(end, textAfter(range, end), view),
         },
       ];
     });

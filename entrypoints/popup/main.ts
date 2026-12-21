@@ -47,7 +47,7 @@ type Mode =
    * `inBin`: the page is only in the Bin, which Restore brings back. `elsewhere`: the page was saved elsewhere since
    * the draft was made, and Save adds the draft to it.
    */
-  | { kind: 'ready'; inBin: SavedPage | null; elsewhere: SavedPage | null }
+  | { kind: 'ready'; inBin: SavedPage | null; elsewhere: boolean }
   | { kind: 'saved-now' }
   | { kind: 'saved'; page: SavedPage; edits: LiveEdits }
   | { kind: 'binned'; page: SavedPage; ids: string[] };
@@ -251,7 +251,7 @@ function renderFoot(): void {
   action.disabled = busy;
   button('bin').hidden = !saved || problem !== null;
   show('[data-in-bin]', mode.kind === 'ready' && mode.inBin !== null && problem === null);
-  show('[data-elsewhere]', mode.kind === 'ready' && mode.elsewhere !== null && problem === null);
+  show('[data-elsewhere]', mode.kind === 'ready' && mode.elsewhere && problem === null);
   button('restore').disabled = busy;
   const status = $('[data-status]', HTMLElement);
   status.hidden = !saved || problem !== null;
@@ -304,7 +304,7 @@ function keepDraft(): void {
   if (mode.kind === 'ready') void drafts.keep(tab.id, tab.url, draft);
 }
 
-function toReady(inBin: SavedPage | null, elsewhere: SavedPage | null = null): void {
+function toReady(inBin: SavedPage | null, elsewhere = false): void {
   draft = readyDraft(draft, mode.kind === 'saved' || mode.kind === 'binned' ? fields : null);
   mode = { kind: 'ready', inBin, elsewhere };
   fields = draft;
@@ -864,7 +864,7 @@ async function lookUp(page: PageValues, kept: () => 'draft' | 'saved'): Promise<
       tabId: tab.id,
       page: { address: page.address, canonical: page.canonical },
     });
-    if (found.state === 'saved' && kept() === 'draft') toReady(null, found.page);
+    if (found.state === 'saved' && kept() === 'draft') toReady(null, true);
     else if (found.state === 'saved') toSaved(found.page);
     else toReady(found.state === 'binned' ? found.page : null);
   } catch (error) {
@@ -915,7 +915,7 @@ async function open(): Promise<void> {
     .then((picture) => (picture === null ? undefined : drawPicture(picture)))
     .catch(() => undefined);
   if (status.state === 'lapsed') {
-    mode = { kind: 'ready', inBin: null, elsewhere: null };
+    mode = { kind: 'ready', inBin: null, elsewhere: false };
     problem = signedOutFoot('lapsed');
     renderFoot();
     return;

@@ -84,6 +84,35 @@ export async function rectsOf(page: Page, words: string): Promise<DOMRect[]> {
   })()`);
 }
 
+/** The page's characters, spaces aside, whose glyph boxes meet `box`. */
+export async function textUnder(
+  page: Page,
+  box: { x: number; y: number; width: number; height: number },
+): Promise<string> {
+  return page.evaluate((box) => {
+    const meets = (rect: DOMRect) =>
+      rect.width > 0 &&
+      rect.left < box.x + box.width &&
+      rect.right > box.x &&
+      rect.top < box.y + box.height &&
+      rect.bottom > box.y;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    let under = '';
+    for (let node = walker.nextNode(); node instanceof Text; node = walker.nextNode()) {
+      range.selectNodeContents(node);
+      if (!Array.from(range.getClientRects()).some(meets)) continue;
+      for (let at = 0; at < node.length; at++) {
+        range.setStart(node, at);
+        range.setEnd(node, at + 1);
+        const char = range.toString();
+        if (/\S/.test(char) && Array.from(range.getClientRects()).some(meets)) under += char;
+      }
+    }
+    return under;
+  }, box);
+}
+
 /** Clicks the middle of the first line of `words`. */
 export async function clickWords(page: Page, words: string): Promise<void> {
   const [first] = await rectsOf(page, words);

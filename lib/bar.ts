@@ -63,12 +63,14 @@ function within(value: number, size: number, room: number): number {
   return Math.round(Math.max(EDGE, Math.min(value, room - size - EDGE)));
 }
 
+function sameLine(box: Box, anchor: Box): boolean {
+  const overlap =
+    Math.min(box.top + box.height, anchor.top + anchor.height) - Math.max(box.top, anchor.top);
+  return overlap > Math.min(box.height, anchor.height) / 2;
+}
+
 function lineFrom(boxes: Box[], anchor: Box): Box {
-  const line = boxes.filter((box) => {
-    const overlap =
-      Math.min(box.top + box.height, anchor.top + anchor.height) - Math.max(box.top, anchor.top);
-    return overlap > Math.min(box.height, anchor.height) / 2;
-  });
+  const line = boxes.filter((box) => sameLine(box, anchor));
   const left = Math.min(...line.map((box) => box.left));
   const top = Math.min(...line.map((box) => box.top));
   const right = Math.max(...line.map((box) => box.left + box.width));
@@ -112,5 +114,26 @@ export function placeCard(
   return {
     left: within(x - CARD_LEAD, card.width, view.width),
     top: within(top, card.height, view.height),
+  };
+}
+
+const MARK = 12;
+const MARK_GAP = 3;
+const MARK_EDGE = 2;
+
+/**
+ * Just after the highlight's last box, or after the last text that follows it on the same line, so the mark
+ * covers no text (frame 17). `after` holds the boxes of the text that follows the highlight.
+ */
+export function placeMark(end: Box, after: Box[], view: Size): { left: number; top: number } {
+  const right = Math.max(
+    end.left + end.width,
+    ...after
+      .filter((box) => box.width > 0 && sameLine(box, end))
+      .map((box) => box.left + box.width),
+  );
+  return {
+    left: Math.min(right + MARK_GAP, view.width - MARK_EDGE - MARK),
+    top: end.top + end.height / 2 - 8,
   };
 }

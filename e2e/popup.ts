@@ -11,6 +11,7 @@ import type { browser } from 'wxt/browser';
 import type { Answers } from '../lib/messages.ts';
 import {
   ADMIN_KEY,
+  admin,
   approve,
   check,
   extensionCopy,
@@ -326,8 +327,10 @@ try {
   );
 
   await page.click('[data-article]');
-  await page.locator('[data-status]', { hasText: /^Saved$/ }).waitFor();
-  now = await lookup(opener, storyTab, '/story');
+  now = await eventually(
+    () => lookup(opener, storyTab, '/story'),
+    (found) => found.state === 'saved' && found.page.articleText,
+  );
   check('Article text on saves the article', now.state === 'saved' && now.page.articleText);
   check(
     'Article text on over no other text offers no Undo',
@@ -499,6 +502,127 @@ try {
     );
   }
   await page.close();
+
+  if (ADMIN_KEY === null) {
+    console.log('  (a page saved elsewhere not checked: set MARFA_E2E_ADMIN_KEY to check it)');
+  } else {
+    // Another device saves the page, as the phone's share sheet would.
+    const saveElsewhere = async (path: string) => {
+      const response = await admin('/items', {
+        method: 'POST',
+        body: JSON.stringify({
+          type: 'core.bookmark',
+          properties: {
+            url: `${SITE}${path}`,
+            title: 'Saved elsewhere',
+            notes: 'Saved on the phone.',
+          },
+          tier: 'library',
+          tags: ['popup-phone'],
+        }),
+      });
+      if (!response.ok) throw new Error(`Saving elsewhere failed: ${await response.text()}`);
+      const { item } = (await response.json()) as { item: { id: string } };
+      made.add(item.id);
+      return item.id;
+    };
+    const merged = (found: Answers['lookup'], id: string, note: string, tag: string) =>
+      found.state === 'saved' &&
+      found.page.id === id &&
+      found.page.note === `Saved on the phone.\n\n${note}` &&
+      found.page.tags.includes('popup-phone') &&
+      found.page.tags.includes(tag);
+
+    const away = await context.newPage();
+    await away.goto(`${SITE}/saved-elsewhere`);
+    const awayTab = await tabOf(opener, '/saved-elsewhere');
+    page = await popup(context, awayTab);
+    await ready(page);
+    await page.fill('[data-note]', 'Typed in the popup');
+    await page.click('[data-tag-input]');
+    await page.keyboard.type('popup-merge,');
+    const awayId = await saveElsewhere('/saved-elsewhere');
+    await page.click('[data-action="save"]');
+    await saved(page);
+    await eventually(
+      () => statusOf(page),
+      (status) => status === 'Added to the saved page.',
+    );
+    check(
+      'Save on a page saved elsewhere meanwhile says it added to it, and stays open',
+      (await statusOf(page)) === 'Added to the saved page.' && !(await closes(page, 2_000)),
+      await statusOf(page),
+    );
+    check(
+      'and the saved page keeps its note and tags, with the draft’s added',
+      merged(
+        await lookup(opener, awayTab, '/saved-elsewhere'),
+        awayId,
+        'Typed in the popup',
+        'popup-merge',
+      ),
+      JSON.stringify(await lookup(opener, awayTab, '/saved-elsewhere')),
+    );
+    check(
+      'the form shows both notes',
+      (await page.inputValue('[data-note]')) === 'Saved on the phone.\n\nTyped in the popup',
+    );
+    await page.close();
+    await away.close();
+
+    const later = await context.newPage();
+    await later.goto(`${SITE}/saved-later`);
+    const laterTab = await tabOf(opener, '/saved-later');
+    page = await popup(context, laterTab);
+    await ready(page);
+    await page.fill('[data-note]', 'Typed before closing');
+    await eventually(
+      () => draftOf(worker, laterTab),
+      (kept) => kept?.note === 'Typed before closing',
+    );
+    await page.close();
+    const laterId = await saveElsewhere('/saved-later');
+    page = await popup(context, laterTab);
+    await ready(page);
+    await page.locator('[data-elsewhere]:not([hidden])').waitFor();
+    check(
+      'reopened on a page saved elsewhere since, the popup keeps the draft and says Save adds it',
+      (await page.inputValue('[data-note]')) === 'Typed before closing' &&
+        (await page.locator('[data-elsewhere]').innerText()) === 'Already saved. Save adds to it.',
+    );
+    await shoot(page, 'popup-saved-elsewhere');
+    await page.click('[data-action="save"]');
+    await saved(page);
+    check(
+      'and Save adds the draft to it',
+      merged(
+        await lookup(opener, laterTab, '/saved-later'),
+        laterId,
+        'Typed before closing',
+        'popup-phone',
+      ),
+      JSON.stringify(await lookup(opener, laterTab, '/saved-later')),
+    );
+    await page.close();
+    await later.close();
+
+    const plainly = await context.newPage();
+    await plainly.goto(`${SITE}/saved-plainly`);
+    const plainlyTab = await tabOf(opener, '/saved-plainly');
+    page = await popup(context, plainlyTab);
+    await ready(page);
+    await page.close();
+    await saveElsewhere('/saved-plainly');
+    page = await popup(context, plainlyTab);
+    await saved(page);
+    check(
+      'with nothing typed, the popup opens on the page saved elsewhere',
+      (await page.locator('[data-elsewhere]').isHidden()) &&
+        (await page.inputValue('[data-note]')) === 'Saved on the phone.',
+    );
+    await page.close();
+    await plainly.close();
+  }
 
   const plain = await context.newPage();
   await plain.goto(`${SITE}/plain`);

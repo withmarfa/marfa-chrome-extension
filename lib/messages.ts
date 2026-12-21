@@ -1,5 +1,6 @@
 import { browser } from 'wxt/browser';
-import type { EditRequest, Edited } from './edit';
+import type { Change, EditRequest, Edited } from './edit';
+import type { Highlight, NewHighlight } from './highlights';
 import type { PageAddress } from './lookup';
 import type { KindView } from './mapping';
 import type { PageRead } from './page-read';
@@ -7,6 +8,7 @@ import type { PageMetadata, PageValues } from './page-values';
 import type { Picture } from './picture';
 import type { Collection, TagCount } from './pickers';
 import type { Problem } from './problems';
+import type { FromTab } from './router';
 import type {
   Binned,
   FromPage,
@@ -24,7 +26,16 @@ import type { Kind } from './sources';
 export type Lookup =
   { state: 'ready'; unsupported?: true } | { state: 'saved' | 'binned'; page: SavedPage };
 
-/** What a page asks the service worker, which holds the tokens and makes every request to Marfa. */
+/** What a highlight's card changes. */
+export type HighlightChange = Extract<Change, { field: 'color' | 'note' }>;
+
+/** The highlights of the page a content script is in, once the page is saved. */
+export type PageHighlights = { saved: false } | { saved: true; highlights: Highlight[] };
+
+/**
+ * What a page asks the service worker, which holds the tokens and makes every request to Marfa. A content script
+ * asks only for the highlights of the page it is in: `page-highlights` and the three after it.
+ */
 export type Request =
   | { kind: 'status' }
   | { kind: 'begin'; begin: Begin }
@@ -33,19 +44,25 @@ export type Request =
   | { kind: 'disconnect' }
   | { kind: 'change-address' }
   | { kind: 'kinds' }
-  | { kind: 'page-values'; tabId: number }
+  | { kind: 'page-values'; tabId: number; article?: false }
   | { kind: 'page-picture'; tabId: number; page: Pick<PageMetadata, 'image' | 'favicon'> }
   | { kind: 'lookup'; tabId: number; page: PageAddress }
   | { kind: 'save-page'; tabId: number; page: PageValues; draft: PageDraft }
   | { kind: 'edit-page'; edit: EditRequest }
-  | { kind: 'bin'; tabId: number; address: string; id: string }
+  /** `rest`: the page is in the Bin already; move its highlights still out of it. */
+  | { kind: 'bin'; tabId: number; address: string; id: string; rest?: true }
   | { kind: 'restore'; tabId: number; address: string; ids: string[] }
   | { kind: 'collections'; query?: string }
   | { kind: 'new-collection'; title: string; id: string }
   | { kind: 'tags' }
   | { kind: 'set-type'; of: Kind; type: string }
   | { kind: 'save-link'; link: LinkTarget; page: FromPage; id?: string }
-  | { kind: 'save-image'; tabId: number; image: ImageTarget; page: FromPage; id?: string };
+  | { kind: 'save-image'; tabId: number; image: ImageTarget; page: FromPage; id?: string }
+  | { kind: 'highlights'; pageId: string }
+  | { kind: 'page-highlights' }
+  | { kind: 'add-highlight'; highlight: NewHighlight }
+  | { kind: 'change-highlight'; id: string; change: HighlightChange }
+  | { kind: 'delete-highlight'; id: string };
 
 export interface Answers {
   status: Status;
@@ -68,10 +85,15 @@ export interface Answers {
   'set-type': Record<Kind, KindView>;
   'save-link': SavedItem;
   'save-image': SavedItem;
+  highlights: Highlight[];
+  'page-highlights': PageHighlights;
+  'add-highlight': Highlight;
+  'change-highlight': Edited;
+  'delete-highlight': null;
 }
 
-/** The worker's answer to a request, typed by its kind. */
-export type Answer = <R extends Request>(request: R) => Promise<Answers[R['kind']]>;
+/** The worker's answer to a request, typed by its kind; `tab` is set only for a content script's. */
+export type Answer = <R extends Request>(request: R, tab?: FromTab) => Promise<Answers[R['kind']]>;
 
 export type Reply<K extends Request['kind']> =
   { ok: true; value: Answers[K] } | { ok: false; problem: Problem | null; signedOut?: boolean };

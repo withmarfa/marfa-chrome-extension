@@ -8,18 +8,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { BrowserContext, Page, Worker } from 'playwright';
 import type { browser } from 'wxt/browser';
-import type { Answers, Reply, Request } from '../lib/messages.ts';
+import type { Answers } from '../lib/messages.ts';
 import {
   approve,
   check,
-  EXTENSION_ID,
   extensionCopy,
   launch,
   listen,
   MARFA,
   openPage,
+  popup,
   portOf,
   report,
+  value,
   workerOf,
 } from './browser.ts';
 
@@ -64,32 +65,11 @@ const site = await listen((request, response) => {
 const SITE = `http://127.0.0.1:${String(portOf(site))}`;
 let context: BrowserContext | undefined;
 
-async function value<R extends Request>(page: Page, request: R): Promise<Answers[R['kind']]> {
-  const reply = await page.evaluate(
-    (request) => chrome.runtime.sendMessage<unknown, Reply<R['kind']>>(request),
-    request,
-  );
-  if (reply.ok) return reply.value;
-  throw new Error(`${request.kind}: ${JSON.stringify(reply)}`);
-}
-
 async function tabOf(opener: Page, path: string): Promise<number> {
   return opener.evaluate(async (path) => {
     const tabs = await chrome.tabs.query({});
     return tabs.find((each) => each.url?.endsWith(path))?.id ?? -1;
   }, path);
-}
-
-/** Opens the popup for a tab in a tab of its own, where its `window.close()` closes the tab. */
-async function popup(context: BrowserContext, tabId: number): Promise<Page> {
-  const page = await context.newPage();
-  page.on('pageerror', (error) => {
-    console.log(`  popup error: ${error.message}`);
-  });
-  await page.setViewportSize({ width: 360, height: 620 });
-  await page.emulateMedia({ colorScheme: 'light' });
-  await page.goto(`chrome-extension://${EXTENSION_ID}/popup.html?tab=${String(tabId)}`);
-  return page;
 }
 
 /** The page that opened at `path` since `before`, as its address is still blank when Playwright first sees it. */

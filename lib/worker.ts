@@ -1,12 +1,25 @@
 import { pageOf } from './draft';
-import { Editor } from './edit';
+import { Editor, type EditContext } from './edit';
+import {
+  addHighlight,
+  binnedWith,
+  deleteHighlight,
+  highlightOfPage,
+  listHighlights,
+  NotThisPageError,
+  readHighlightChange,
+  readNewHighlight,
+  restorePage,
+  sameHighlight,
+} from './highlights';
 import { iconState, type IconState } from './icon';
 import type { ImageDeps } from './image';
 import { catalogOf, type Features } from './lookup';
 import { marfaOver, type Marfa } from './marfa';
 import { kindsView, withType, type KindView } from './mapping';
-import type { Answer, Answers, Lookup, Request } from './messages';
-import type { PageRead } from './page-read';
+import type { Answer, Answers, Lookup, PageHighlights, Request } from './messages';
+import { pageValues, type PageRead, type ReadParts } from './page-read';
+import { acceptCanonical, type PageValues } from './page-values';
 import { pagePicture } from './picture';
 import {
   findCollections,
@@ -15,19 +28,29 @@ import {
   listTags,
   newCollection,
 } from './pickers';
+import type { FromTab } from './router';
 import {
+  binItems,
   binPage,
   findPage,
   readSaved,
-  restoreItems,
   saveImage,
   saveLink,
   savePage,
+  type AfterSaved,
   type SaveContext,
+  type SavedPage,
 } from './save';
 import { Serial } from './serial';
 import { SignedOutError, type Session } from './session';
-import { loadSettings, saveKind, typeIsLocked, type Settings, type SyncArea } from './settings';
+import {
+  isItemId,
+  loadSettings,
+  saveKind,
+  typeIsLocked,
+  type Settings,
+  type SyncArea,
+} from './settings';
 import type { Kind } from './sources';
 import { suits, type Catalog } from './types';
 import { loadTypesUsed, rememberType, type UnknownTypes } from './types-used';
@@ -40,7 +63,7 @@ export type WorkerSession = Pick<
 
 export interface WorkerDeps {
   sync: SyncArea;
-  readPage: (tabId: number) => Promise<PageRead>;
+  readPage: (tabId: number, parts?: ReadParts) => Promise<PageRead>;
   /** Sets the tab's toolbar icon and remembers it for the address. */
   showIcon: (tabId: number, address: string, state: IconState) => Promise<void>;
   /** The ways to get an image's bytes from the tab it is in. */
@@ -89,6 +112,41 @@ async function kindsOf(
   return kindsView(settings, catalog, collections, scope);
 }
 
+/**
+ * The page's selection, saved as a highlight with the draft's ID, while the Highlight kind is on. A highlight of the
+ * page at the same quote and place stands for it, so Highlight sent again after a lost answer makes no second one.
+ */
+function selectionSaver(marfa: Marfa, context: SaveContext): AfterSaved {
+  return async (page, values, draft) => {
+    const { selection } = values;
+    if (selection.quote === null || !context.settings.kinds.highlight.enabled) return;
+    if ((await sameHighlight(marfa, page.id, selection.quote)) !== null) return;
+    const made = { id: draft.highlight, quote: selection.quote, text: selection.text };
+    await addHighlight(marfa, page, made, pageValues(values), context);
+  };
+}
+
+/**
+ * The saved page a content script is in: found by the address Chrome gives for its frame and the canonical the page
+ * names on the same host, read from the tab now. `null` when the page isn't saved, or the tab has moved on.
+ */
+async function pageAt(
+  marfa: Marfa,
+  tab: FromTab,
+  context: SaveContext,
+  readPage: WorkerDeps['readPage'],
+): Promise<{ page: SavedPage; values: PageValues } | null> {
+  const read = await readPage(tab.tabId, { article: false, selection: false });
+  if (!read.readable || pageOf(read.page.address) !== pageOf(tab.url)) return null;
+  const canonical = URL.canParse(read.page.canonical ?? '')
+    ? acceptCanonical(read.page.canonical, tab.url)
+    : null;
+  const values = { ...read.page, address: tab.url, canonical };
+  const found = await findPage(marfa, values, context);
+  if (found.state !== 'saved') return null;
+  return { page: await readSaved(marfa, found.item.id, context.settings, context.catalog), values };
+}
+
 /** Marks `promise` handled now, for one awaited only after earlier work in the item's turn. */
 function handled<T>(promise: Promise<T>): Promise<T> {
   promise.catch(() => undefined);
@@ -121,7 +179,28 @@ export async function iconFor(
 export function answerer(session: WorkerSession, deps: WorkerDeps): Answer {
   const editor = new Editor();
   const pageSaves = new Serial();
-  const answer = async (request: Request): Promise<Answers[Request['kind']]> => {
+  const editContext = (marfa: Promise<Marfa>): Promise<EditContext> =>
+    loadSettings(deps.sync).then((settings) => ({
+      kinds: settings.kinds,
+      catalog: async () => catalogOf(await marfa),
+      written: deps.written,
+    }));
+  /** The saved page the content script is in, or a refusal, since a content script writes nothing anywhere else. */
+  const savedPageAt = async (tab: FromTab | undefined) => {
+    if (tab === undefined) throw new NotThisPageError();
+    const marfa = await marfaOf(session);
+    const context = await contextOf(marfa, deps);
+    const at = await pageAt(marfa, tab, context, deps.readPage);
+    return { marfa, context, at };
+  };
+  /** A content script's change or delete, made only to a highlight Marfa holds as one of this page's. */
+  const ownHighlight = async (tab: FromTab | undefined, id: string) => {
+    if (typeof id !== 'string' || !isItemId(id)) throw new NotThisPageError();
+    const { marfa, at } = await savedPageAt(tab);
+    if (at === null) throw new NotThisPageError();
+    return { marfa, held: await highlightOfPage(marfa, id, at.page.id) };
+  };
+  const answer = async (request: Request, tab?: FromTab): Promise<Answers[Request['kind']]> => {
     switch (request.kind) {
       case 'status':
         return session.status();
@@ -154,7 +233,9 @@ export function answerer(session: WorkerSession, deps: WorkerDeps): Answer {
         return kindsOf(session, marfa, saved, catalog);
       }
       case 'page-values':
-        return deps.readPage(request.tabId);
+        return request.article === false
+          ? deps.readPage(request.tabId, { article: false })
+          : deps.readPage(request.tabId);
       case 'page-picture':
         return pagePicture(request.page, deps.image(request.tabId));
       case 'lookup': {
@@ -177,7 +258,8 @@ export function answerer(session: WorkerSession, deps: WorkerDeps): Answer {
             collection === null || context.collections.has(collection)
               ? request.draft
               : { ...request.draft, collection: null };
-          return savePage(marfa, request.page, draft, context, editor);
+          const afterSaved = selectionSaver(marfa, context);
+          return savePage(marfa, request.page, draft, { ...context, afterSaved }, editor);
         });
         if (!saved.existing) await rememberType(deps.sync, saved.page.type).catch(() => undefined);
         const binned = saved.page.state === 'trashed';
@@ -187,13 +269,7 @@ export function answerer(session: WorkerSession, deps: WorkerDeps): Answer {
       case 'edit-page': {
         // The edit joins the item's turn before any await, as the popup sends each change without waiting.
         const marfa = handled(marfaOf(session));
-        const context = handled(
-          loadSettings(deps.sync).then((settings) => ({
-            kinds: settings.kinds,
-            catalog: async () => catalogOf(await marfa),
-            written: deps.written,
-          })),
-        );
+        const context = handled(editContext(marfa));
         const edited = await editor.edit(marfa, request.edit, context);
         if (request.edit.change.field === 'article') {
           await rememberType(deps.sync, edited.type).catch(() => undefined);
@@ -202,9 +278,12 @@ export function answerer(session: WorkerSession, deps: WorkerDeps): Answer {
       }
       case 'bin': {
         const marfa = handled(marfaOf(session));
-        const binned = await editor.inTurn(request.id, async () =>
-          binPage(await marfa, request.id),
-        );
+        const binned = await editor.inTurn(request.id, async () => {
+          const ready = await marfa;
+          return request.rest === true
+            ? binItems(ready, await binnedWith(ready, request.id))
+            : binPage(ready, request.id, (page) => binnedWith(ready, page));
+        });
         await deps.showIcon(request.tabId, request.address, 'ready');
         return binned;
       }
@@ -212,7 +291,7 @@ export function answerer(session: WorkerSession, deps: WorkerDeps): Answer {
         const marfa = handled(marfaOf(session));
         const [page = ''] = request.ids;
         const restored = await editor.inTurn(page, async () =>
-          restoreItems(await marfa, request.ids),
+          restorePage(await marfa, request.ids),
         );
         await deps.showIcon(request.tabId, request.address, 'saved');
         return restored;
@@ -243,6 +322,35 @@ export function answerer(session: WorkerSession, deps: WorkerDeps): Answer {
           deps.image(request.tabId),
           request.id,
         );
+      }
+      case 'highlights': {
+        const marfa = await marfaOf(session);
+        const [settings, catalog] = await Promise.all([loadSettings(deps.sync), catalogOf(marfa)]);
+        return listHighlights(marfa, request.pageId, { settings, catalog });
+      }
+      case 'page-highlights': {
+        const { marfa, context, at } = await savedPageAt(tab);
+        if (at === null) return { saved: false } satisfies PageHighlights;
+        return { saved: true, highlights: await listHighlights(marfa, at.page.id, context) };
+      }
+      case 'add-highlight': {
+        const made = readNewHighlight(request.highlight);
+        if (made === null) throw new NotThisPageError();
+        const { marfa, context, at } = await savedPageAt(tab);
+        if (at === null) throw new NotThisPageError();
+        return addHighlight(marfa, at.page, made, pageValues(at.values), context);
+      }
+      case 'change-highlight': {
+        const change = readHighlightChange(request.change);
+        if (change === null) throw new NotThisPageError();
+        const { marfa, held } = await ownHighlight(tab, request.id);
+        const ready = Promise.resolve(marfa);
+        return editor.edit(ready, { id: request.id, ...held, change }, editContext(ready));
+      }
+      case 'delete-highlight': {
+        const { marfa } = await ownHighlight(tab, request.id);
+        await editor.inTurn(request.id, () => deleteHighlight(marfa, request.id));
+        return null;
       }
     }
   };

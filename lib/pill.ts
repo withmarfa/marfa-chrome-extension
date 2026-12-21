@@ -6,12 +6,12 @@ import type { PillView } from './menu-save';
 // `drawPill`, and `drawPill` its pill, each marked with the click it belongs to.
 
 /**
- * Finds what the owner right-clicked and answers a link's text or an image's alt text. Chrome sends the page no
- * pointer movement while its menu is open, so `:hover` still holds the element under the right-click. Run as soon
- * as the item is clicked, before the save.
+ * Finds what the owner right-clicked, or the selection to highlight, and answers a link's text or an image's alt
+ * text. Chrome sends the page no pointer movement while its menu is open, so `:hover` still holds the element under
+ * the right-click. Run as soon as the item is clicked, before the save.
  */
 export function findTarget(
-  kind: 'page' | 'link' | 'image',
+  kind: 'page' | 'link' | 'image' | 'highlight',
   address: string | null,
   click: string,
 ): string | null {
@@ -35,17 +35,23 @@ export function findTarget(
       (element.currentSrc === address || element.src === address)
     );
   };
-  const target =
-    kind === 'page'
-      ? (hovered[0] ?? null)
-      : (hovered.find(matches) ??
-        [...document.querySelectorAll(kind === 'link' ? 'a[href], area[href]' : 'img')].find(
-          matches,
-        ) ??
-        null);
+  let target: Element | Range | null = null;
+  if (kind === 'highlight') {
+    const selected = getSelection();
+    if (selected !== null && selected.rangeCount > 0) target = selected.getRangeAt(0).cloneRange();
+  } else if (kind === 'page') {
+    target = hovered[0] ?? null;
+  } else {
+    target =
+      hovered.find(matches) ??
+      [...document.querySelectorAll(kind === 'link' ? 'a[href], area[href]' : 'img')].find(
+        matches,
+      ) ??
+      null;
+  }
   (globalThis as unknown as Record<symbol, unknown>)[KEY] = { click, target };
   if (kind === 'image' && target instanceof HTMLImageElement) return target.alt || null;
-  if (kind === 'link' && target !== null) {
+  if (kind === 'link' && target instanceof Element) {
     const text =
       target.textContent.trim() ||
       target.getAttribute('aria-label') ||
@@ -169,7 +175,10 @@ export function drawPill(view: PillView, click: string): void {
   kept[PILL] = mine;
 
   const anchor =
-    target instanceof Element && target.isConnected ? target.getBoundingClientRect() : null;
+    (target instanceof Element && target.isConnected) ||
+    (target instanceof Range && target.startContainer.isConnected)
+      ? target.getBoundingClientRect()
+      : null;
   const size = host.getBoundingClientRect();
   const within = (value: number, most: number) => Math.max(EDGE, Math.min(value, most - EDGE));
   let left = (innerWidth - size.width) / 2;

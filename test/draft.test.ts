@@ -3,6 +3,7 @@ import { MemoryArea } from './fakes';
 import {
   afterSave,
   Drafts,
+  highlightAgain,
   knownCollection,
   newDraft,
   readyDraft,
@@ -17,6 +18,7 @@ const PAGE = 'https://example.com/story?id=4';
 
 const DRAFT: PopupDraft = {
   id: '0193a0b4-0000-7000-8000-000000000001',
+  highlight: '0193a0b4-0000-7000-8000-0000000000ee',
   note: 'Read on the train',
   tier: 'feed',
   collection: '0193a0b4-0000-7000-8000-0000000000c1',
@@ -50,6 +52,7 @@ describe('a new draft', () => {
       }),
     ).toEqual({
       id: DRAFT.id,
+      highlight: expect.any(String) as unknown,
       note: '',
       tier: 'feed',
       collection: 'c1',
@@ -153,6 +156,7 @@ describe('what Save sends', () => {
       make: null,
       draft: {
         id: DRAFT.id,
+        highlight: DRAFT.highlight,
         note: 'Read on the train',
         tier: 'feed',
         collection: DRAFT.collection,
@@ -214,8 +218,10 @@ describe('the draft’s ID', () => {
     const next = readyDraft({ ...DRAFT, newCollection: { id: 'c9', title: 'Old' } }, shown);
     expect(next.id).not.toBe(DRAFT.id);
     expect(next.id).not.toBe(SAVED.id);
+    expect(next.highlight).not.toBe(DRAFT.highlight);
     expect(next).toEqual({
       id: next.id,
+      highlight: next.highlight,
       note: 'Edited',
       tier: 'feed',
       collection: DRAFT.collection,
@@ -331,5 +337,20 @@ describe('what Save answers', () => {
       changes: [{ field: 'collection', collection: null }],
       make: null,
     });
+  });
+});
+
+describe('saving the highlight again', () => {
+  it('sends Save’s own IDs with what the form shows now', () => {
+    const shown = {
+      note: '  Read twice ',
+      tier: 'library' as const,
+      collection: null,
+      tags: ['trains', 'later'],
+      articleText: false,
+    };
+    const again = highlightAgain(DRAFT, { ...shown, id: 'not this one' } as typeof shown);
+    expect(again).toEqual({ ...DRAFT, ...shown, note: 'Read twice' });
+    expect(again.tags).not.toBe(shown.tags);
   });
 });

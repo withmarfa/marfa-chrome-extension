@@ -65,6 +65,10 @@ export const DEFAULT_HIGHLIGHTS: HighlightOptions = {
 };
 
 const ITEM_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isItemId(value: string): boolean {
+  return ITEM_ID.test(value);
+}
 const FIELD_NAME = /^[a-z][a-z0-9_]*$/;
 /** Marfa's limits on an item's tags. */
 const MOST_TAGS = 100;

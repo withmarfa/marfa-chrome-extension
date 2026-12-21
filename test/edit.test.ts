@@ -8,6 +8,7 @@ import { typeCatalog } from '../lib/types';
 import { WrittenText } from '../lib/written';
 import { json, MARFA, MemoryArea, testMarfa, type Handler } from './fakes';
 import { SHIPPED } from './fixtures/types';
+import { NO_SELECTION } from '../lib/selection';
 
 const ID = '019b2f00-0000-7000-8000-000000000001';
 const kinds = Object.fromEntries(KINDS.map((kind) => [kind, defaultKind(kind)])) as Record<
@@ -66,7 +67,7 @@ const PAGE: PageValues = {
   language: null,
   siteName: null,
   favicon: null,
-  selection: null,
+  selection: NO_SELECTION,
   article: { article: { markdown: 'Once upon a time.', wordCount: 4 } },
 };
 

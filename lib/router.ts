@@ -6,37 +6,58 @@ import { SignedOutError } from './session';
 export interface Sender {
   id?: string;
   url?: string;
-  tab?: unknown;
+  frameId?: number;
+  tab?: { id?: number };
+}
+
+/** The tab a content script's message came from, and the address of the page it is in, as Chrome gives them. */
+export interface FromTab {
+  tabId: number;
+  url: string;
 }
 
 export interface RouterDeps {
-  answer: (request: Request) => Promise<unknown>;
+  /** `tab` is set only for a content script's message. */
+  answer: (request: Request, tab?: FromTab) => Promise<unknown>;
   /** Settles once the tokens are out of content scripts' reach; nothing is answered before. */
   ready: Promise<void>;
   extension: { id: string; origin: string };
 }
 
 /**
- * Content scripts get messages of their own, none of which signs in, disconnects or hands out a token.
- * The extension has none yet; `AGENTS.md` says how to add one.
+ * Content scripts get messages of their own, none of which signs in, disconnects or hands out a token: each is about
+ * the highlights of the page the script is in. `AGENTS.md` says what a new one must hold to.
  */
-const FROM_CONTENT_SCRIPTS: ReadonlySet<string> = new Set();
+const FROM_CONTENT_SCRIPTS: ReadonlySet<string> = new Set([
+  'page-highlights',
+  'add-highlight',
+  'change-highlight',
+  'delete-highlight',
+] satisfies Request['kind'][]);
 
-function senderOf(sender: Sender, extension: RouterDeps['extension']): 'page' | 'content' | null {
+/** The extension's own page, a content script in a tab's top frame on a web page, or no one to answer. */
+function senderOf(
+  sender: Sender,
+  extension: RouterDeps['extension'],
+): { from: 'page' } | { from: 'content'; tab: FromTab } | null {
   if (sender.id !== extension.id) return null;
-  if (sender.url?.startsWith(extension.origin)) return 'page';
-  return sender.tab ? 'content' : null;
+  if (sender.url?.startsWith(extension.origin)) return { from: 'page' };
+  const tabId = sender.tab?.id;
+  const { url } = sender;
+  if (sender.frameId !== 0 || typeof tabId !== 'number' || url === undefined) return null;
+  if (!/^https?:/i.test(url)) return null;
+  return { from: 'content', tab: { tabId, url } };
 }
 
 /** The worker's `runtime.onMessage` listener. */
 export function listener({ answer, ready, extension }: RouterDeps) {
   return (message: unknown, sender: Sender, sendResponse: (reply: unknown) => void): boolean => {
     const from = senderOf(sender, extension);
+    if (from === null || typeof message !== 'object' || message === null) return false;
     const request = message as Request;
-    if (from === null) return false;
-    if (from === 'content' && !FROM_CONTENT_SCRIPTS.has(request.kind)) return false;
+    if (from.from === 'content' && !FROM_CONTENT_SCRIPTS.has(request.kind)) return false;
     ready
-      .then(() => answer(request))
+      .then(() => answer(request, from.from === 'content' ? from.tab : undefined))
       .then(
         (value) => {
           sendResponse({ ok: true, value });

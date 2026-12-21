@@ -18,6 +18,7 @@ import { Editor } from '../lib/edit';
 import { WrittenText } from '../lib/written';
 import { json, lookupMemory, MARFA, MemoryArea, testMarfa, type Handler } from './fakes';
 import { SHIPPED } from './fixtures/types';
+import { NO_SELECTION } from '../lib/selection';
 
 const ID = '019b2f00-0000-7000-8000-000000000001';
 const COLLECTION = '019b2f00-0000-7000-8000-00000000c011';
@@ -53,12 +54,13 @@ const PAGE: PageValues = {
   language: null,
   siteName: null,
   favicon: null,
-  selection: null,
+  selection: NO_SELECTION,
   article: { article: { markdown: 'Once upon a time.', wordCount: 4 } },
 };
 
 const DRAFT: PageDraft = {
   id: ID,
+  highlight: '0193a0b4-0000-7000-8000-0000000000ee',
   note: ' Read on the train ',
   tier: 'feed',
   collection: COLLECTION,
@@ -425,7 +427,7 @@ describe('Move to Bin and Undo', () => {
       }
       return created({ id: ID, type: 'core.bookmark', tier: 'library', properties: {} }, 200);
     });
-    expect(await binPage(marfa, ID)).toEqual({ ids: [ID] });
+    expect(await binPage(marfa, ID, () => Promise.resolve([]))).toEqual({ ids: [ID] });
     expect(await restoreItems(marfa, [ID])).toMatchObject([{ id: ID, state: 'active' }]);
     expect(marfa.sent.map((request) => request.url.slice(MARFA.length))).toEqual([
       '/items/trash-named',

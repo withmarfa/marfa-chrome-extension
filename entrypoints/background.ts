@@ -7,7 +7,7 @@ import { MOST_IMAGE_BYTES } from '../lib/image';
 import { keptAlive } from '../lib/keep-alive';
 import type { Features } from '../lib/lookup';
 import { Menu, menuChanged } from '../lib/menu';
-import { onMenuClick } from '../lib/menu-save';
+import { onHighlightCommand, onMenuClick, type MenuClickDeps } from '../lib/menu-save';
 import { fetchInPage, fetchPageResource, mayFetchInPage } from '../lib/page-fetch';
 import { canReadPage, readPage } from '../lib/page-read';
 import { drawPill, findTarget } from '../lib/pill';
@@ -48,12 +48,12 @@ export default defineBackground(() => {
   browser.tabs.onUpdated.addListener((tabId, change, tab) => {
     if (change.url !== undefined) void drafts.navigated(tabId, change.url);
     if (change.status === 'loading' || change.url !== undefined) void icons.navigated(tabId);
-    if (change.status === 'complete') icons.visit(tabId, tab.url);
+    if (change.status === 'complete') icons.visit(tabId, tab);
   });
   browser.tabs.onActivated.addListener(({ tabId }) => {
     browser.tabs.get(tabId).then(
       (tab) => {
-        icons.visit(tabId, tab.url);
+        icons.visit(tabId, tab);
       },
       () => undefined,
     );
@@ -85,10 +85,11 @@ export default defineBackground(() => {
       hasAccess: (address) =>
         browser.permissions.contains({ origins: [originPattern(new URL(address).origin)] }),
     }),
-    readPage: async (tabId) => {
+    readPage: async (tabId, parts) => {
       const tab = await browser.tabs.get(tabId);
       if (!canReadPage(tab.url)) return { readable: false };
       return readPage(tabId, {
+        ...parts,
         execute: async (target, file) => {
           const [frame] = await browser.scripting.executeScript({
             target: { tabId: target },
@@ -102,7 +103,7 @@ export default defineBackground(() => {
   const ping = () => browser.runtime.getPlatformInfo();
   browser.runtime.onMessage.addListener(
     listener({
-      answer: (request) => keptAlive(() => answer(request), ping),
+      answer: (request, tab) => keptAlive(() => answer(request, tab), ping),
       ready,
       extension: { id: browser.runtime.id, origin: browser.runtime.getURL('/') },
     }),
@@ -128,39 +129,38 @@ export default defineBackground(() => {
       void menu.build().catch(() => undefined);
     }
   });
-  const saving = new Set<string>();
+  const clicks: MenuClickDeps = {
+    answer,
+    readPage: (tabId, parts) => answer({ kind: 'page-values', tabId, ...parts }),
+    drafts,
+    settings: () => loadSettings(sync),
+    newId: uuidv7,
+    saving: new Set<string>(),
+    find: async (click, id) => {
+      const named = click.kind === 'link' || click.kind === 'image' ? click.address : null;
+      const [frame] = await browser.scripting.executeScript({
+        target: { tabId: click.tabId, frameIds: [click.frameId] },
+        func: findTarget,
+        args: [click.kind, named, id],
+      });
+      return frame?.result ?? null;
+    },
+    pill: async (click, view, id) => {
+      const draw = (frameId: number) =>
+        browser.scripting.executeScript({
+          target: { tabId: click.tabId, frameIds: [frameId] },
+          func: drawPill,
+          args: [view, id],
+        });
+      // A frame from another site is out of `activeTab`'s reach; the top frame is not.
+      await draw(click.frameId).catch(() => (click.frameId === 0 ? undefined : draw(0)));
+    },
+  };
   browser.contextMenus.onClicked.addListener((info, tab) => {
-    void ready.then(() =>
-      keptAlive(
-        () =>
-          onMenuClick(info, tab, {
-            answer,
-            readPage: (tabId) => answer({ kind: 'page-values', tabId }),
-            drafts,
-            settings: () => loadSettings(sync),
-            newId: uuidv7,
-            saving,
-            find: async (click, id) => {
-              const [frame] = await browser.scripting.executeScript({
-                target: { tabId: click.tabId, frameIds: [click.frameId] },
-                func: findTarget,
-                args: [click.kind, click.kind === 'page' ? null : click.address, id],
-              });
-              return frame?.result ?? null;
-            },
-            pill: async (click, view, id) => {
-              const draw = (frameId: number) =>
-                browser.scripting.executeScript({
-                  target: { tabId: click.tabId, frameIds: [frameId] },
-                  func: drawPill,
-                  args: [view, id],
-                });
-              // A frame from another site is out of `activeTab`'s reach; the top frame is not.
-              await draw(click.frameId).catch(() => (click.frameId === 0 ? undefined : draw(0)));
-            },
-          }),
-        ping,
-      ),
-    );
+    void ready.then(() => keptAlive(() => onMenuClick(info, tab, clicks), ping));
+  });
+  browser.commands.onCommand.addListener((command, tab) => {
+    if (command !== 'highlight-selection') return;
+    void ready.then(() => keptAlive(() => onHighlightCommand(tab, clicks), ping));
   });
 });

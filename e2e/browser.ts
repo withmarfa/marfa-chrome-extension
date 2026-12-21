@@ -1,10 +1,18 @@
-// What the end-to-end scripts share: the Marfa they run against, the built extension in Chromium, and signing in
-// on Marfa's own approval page.
+// What the end-to-end scripts share: the Marfa they run against, the built extension in Chromium, signing in on
+// Marfa's own approval page, the popup, asking the worker as a page does, clicking the menu, and reading the pill.
 import { cp, readFile, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
+import type { components } from '@withmarfa/client';
 import { chromium, type BrowserContext, type Page, type Worker } from 'playwright';
+import type { browser } from 'wxt/browser';
+import type { Answers, Reply, Request } from '../lib/messages.ts';
+
+declare const chrome: typeof browser;
+
+type Item = components['schemas']['Item'];
+type Node = { nodeName: string; nodeValue: string; children?: Node[]; shadowRoots?: Node[] };
 
 export const EXTENSION_ID = 'mkcmhkdbkmdahgcomfagibpelcbfande';
 const BUILT = new URL('../.output/chrome-mv3', import.meta.url).pathname;
@@ -121,4 +129,152 @@ export async function approve(
   await window.waitForEvent('close', { timeout: 15_000 });
   await started;
   return offered;
+}
+
+export async function value<R extends Request>(
+  page: Page,
+  request: R,
+): Promise<Answers[R['kind']]> {
+  const reply = await page.evaluate(
+    (request) => chrome.runtime.sendMessage<unknown, Reply<R['kind']>>(request),
+    request,
+  );
+  if (reply.ok) return reply.value;
+  throw new Error(`${request.kind}: ${JSON.stringify(reply)}`);
+}
+
+export async function itemOf(worker: Worker, id: string): Promise<Item> {
+  return worker.evaluate(
+    async ({ marfa, id }) => {
+      const { tokens } = await chrome.storage.local.get<{ tokens: { accessToken: string } }>(
+        'tokens',
+      );
+      const response = await fetch(`${marfa}/items/${id}?state=any`, {
+        headers: { Authorization: `Bearer ${tokens.accessToken}` },
+      });
+      return ((await response.json()) as { item: Item }).item;
+    },
+    { marfa: MARFA, id },
+  );
+}
+
+/** Notes the ID of each item the worker posts to Marfa, and each toolbar icon it sets. */
+export async function watch(worker: Worker): Promise<void> {
+  await worker.evaluate((marfa) => {
+    const scope = globalThis as unknown as { made: string[]; icons: unknown[] };
+    scope.made = [];
+    scope.icons = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      const request = input instanceof Request ? input.clone() : new Request(input, init);
+      if (request.method === 'POST' && request.url === `${marfa}/items`) {
+        const body = (await request.json()) as { id: string };
+        scope.made.push(body.id);
+      }
+      return original(input, init);
+    };
+    const setIcon = chrome.action.setIcon.bind(chrome.action);
+    chrome.action.setIcon = (details) => {
+      scope.icons.push(details);
+      return setIcon(details);
+    };
+  }, MARFA);
+}
+
+export const made = (worker: Worker) =>
+  worker.evaluate(() => (globalThis as unknown as { made: string[] }).made.slice());
+
+export async function setKind(worker: Worker, kind: string, enabled: boolean): Promise<void> {
+  await worker.evaluate(
+    async ({ key, enabled }) => {
+      const stored = (await chrome.storage.sync.get(key))[key] as object | undefined;
+      await chrome.storage.sync.set({ [key]: { ...stored, enabled } });
+    },
+    { key: `kind.${kind}`, enabled },
+  );
+}
+
+/** Clicks a menu item in the worker, as Chrome does once the owner chooses it. */
+export async function click(
+  worker: Worker,
+  tabId: number,
+  info: Record<string, unknown>,
+): Promise<void> {
+  await worker.evaluate(
+    async ({ tabId, info }) => {
+      const tab = await chrome.tabs.get(tabId);
+      const event = chrome.contextMenus.onClicked as unknown as {
+        dispatch: (info: unknown, tab: unknown) => void;
+      };
+      event.dispatch({ editable: false, frameId: 0, pageUrl: tab.url, ...info }, tab);
+    },
+    { tabId, info },
+  );
+}
+
+/** The pill is the extension's only element on `html` itself. */
+const PILL = ':root > div';
+
+/** The pill's words, read through its closed shadow root, once it is drawn. */
+export async function readPill(page: Page): Promise<string | null> {
+  const host = page.locator(PILL);
+  if (
+    !(await host.waitFor({ state: 'attached', timeout: 15_000 }).then(
+      () => true,
+      () => false,
+    ))
+  ) {
+    return null;
+  }
+  const cdp = await page.context().newCDPSession(page);
+  const { root } = (await cdp.send('DOM.getDocument', { depth: -1, pierce: true })) as {
+    root: Node;
+  };
+  await cdp.detach();
+  const find = (node: Node): Node | null => {
+    if (node.nodeName === 'DIV' && (node.shadowRoots?.length ?? 0) > 0) return node;
+    for (const child of [...(node.children ?? []), ...(node.shadowRoots ?? [])]) {
+      const found = find(child);
+      if (found) return found;
+    }
+    return null;
+  };
+  const words: string[] = [];
+  const read = (node: Node) => {
+    if (node.nodeName === 'STYLE') return;
+    if (node.nodeName === '#text' && node.nodeValue.trim()) words.push(node.nodeValue.trim());
+    for (const child of [...(node.children ?? []), ...(node.shadowRoots ?? [])]) read(child);
+  };
+  const found = find(root);
+  if (found) read(found);
+  return words.join(' / ');
+}
+
+/** The pill's words once the save is done, after any Saving…. */
+export async function pill(page: Page): Promise<string | null> {
+  const until = Date.now() + 15_000;
+  let words = await readPill(page);
+  while (words === 'Saving…' && Date.now() < until) {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    words = await readPill(page);
+  }
+  return words;
+}
+
+export async function clearPill(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    document.querySelector(':root > div')?.remove();
+  });
+}
+
+/** Opens the popup for a tab in a tab of its own, where its `window.close()` closes the tab. */
+export async function popup(context: BrowserContext, tabId: number): Promise<Page> {
+  const page = await context.newPage();
+  page.on('pageerror', (error) => {
+    console.log(`  popup error: ${error.message}`);
+  });
+  await page.setViewportSize({ width: 360, height: 620 });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto(`chrome-extension://${EXTENSION_ID}/popup.html?tab=${String(tabId)}`);
+  return page;
 }

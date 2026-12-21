@@ -1,4 +1,5 @@
 import { parseDate } from './dates';
+import type { Selection } from './selection';
 
 /** What the page tells about itself, read from its markup when the owner acts. */
 export interface PageMetadata {
@@ -15,7 +16,6 @@ export interface PageMetadata {
   language: string | null;
   siteName: string | null;
   favicon: string | null;
-  selection: string | null;
 }
 
 /** The article Defuddle found on the page, as Markdown. */
@@ -25,10 +25,12 @@ export interface Article {
 }
 
 export type ArticleRead =
-  { article: Article } | { article: null; reason: 'too-large' | 'empty' | 'failed' | 'timed-out' };
+  | { article: Article }
+  | { article: null; reason: 'too-large' | 'empty' | 'failed' | 'timed-out' | 'not-read' };
 
 export interface PageValues extends PageMetadata {
   article: ArticleRead;
+  selection: Selection;
 }
 
 const LANGUAGE = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i;
@@ -193,6 +195,5 @@ export function readMetadata(doc: Document, address: string): PageMetadata {
       languageTag(meta(doc, 'og:locale')),
     siteName: meta(doc, 'og:site_name', 'application-name') ?? nameOf(ld('publisher')) ?? null,
     favicon: webAddress(icon, base),
-    selection: doc.getSelection()?.toString().trim() || null,
   };
 }

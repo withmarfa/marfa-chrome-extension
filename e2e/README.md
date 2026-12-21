@@ -37,7 +37,7 @@
 
 `menu.ts` drives the right-click menu, clicking its items in the worker as Chrome does once the owner chooses one, and reads the pill through its closed shadow root. It checks:
 
-- the items each setting offers: Save Link and Save Image go when Link or Image is off, Save Page always stays, and the items are there again after Chrome restarts;
+- the items each setting offers: Highlight, Save Link and Save Image go when their kind is off, Save Page always stays, and the items are there again after Chrome restarts;
 - that Chrome lists every keyboard command the manifest declares;
 - Save Page before connecting, which shows a problem;
 - Save Page with the popup's draft, which saves one item with the draft's ID and note, drops the draft and sets the toolbar tick;
@@ -46,11 +46,24 @@
 - Save Image of a slow image, which shows Saving… above it and then Saved in the same place, and clicked again while it saves makes no second item;
 - Disconnect at the end, which revokes the app.
 
+`highlight.ts` makes highlights from ⌃⇧H and the menu's Highlight, which it presses and clicks in the worker, and from the popup. It sends a content script's messages from a function the worker runs in the page's isolated world, so Chrome names the tab and the page as it does for a content script. It checks:
+
+- ⌃⇧H with nothing selected, with words selected in a field or in text being edited, on a PDF, and on a page Chrome keeps from extensions;
+- ⌃⇧H on a page not saved yet, which saves the page and the highlight, on the last of three passages that read the same;
+- the menu's Highlight on a long article, not saved yet and then saved, across two paragraphs, a line break, a link, a no-break space and an emoji, with the anchor checked against the page's text and the Markdown kept;
+- popup Save with a selection, which saves it as the page's highlight;
+- the popup's list, in page order;
+- a content script's own messages: its page's highlights, a change of color and of note, a delete, and a new highlight sent twice;
+- forged messages: changing or deleting another page's highlight or the page itself, adding a highlight on a page that isn't saved, naming another page in the message, and sending the popup's messages, each refused;
+- Move to Bin with 24 highlights, more than Marfa moves in one request, then Undo, then Restore from In the Bin, each leaving a highlight deleted before in the Bin;
+- Marfa refusing the highlight while its page saves, from ⌃⇧H and from the popup, and Try Again;
+- Disconnect at the end, which revokes the app.
+
 None runs in CI, because each needs a Marfa to sign in to.
 
 ## Run it
 
-Use a throwaway Marfa, never one that holds data you keep. Each test connects, approves and disconnects as its owner, and registers an app called Marfa for Chrome each time it runs. `save.ts`, `popup.ts` and `menu.ts` also leave the items they made in the Bin. A run that stops part-way can leave the app approved; revoke it with `marfa apps revoke`.
+Use a throwaway Marfa, never one that holds data you keep. Each test connects, approves and disconnects as its owner, and registers an app called Marfa for Chrome each time it runs. `save.ts`, `popup.ts`, `menu.ts` and `highlight.ts` also leave the items they made in the Bin. A run that stops part-way can leave the app approved; revoke it with `marfa apps revoke`.
 
 1. Install Playwright's Chromium once:
 
@@ -65,16 +78,16 @@ Use a throwaway Marfa, never one that holds data you keep. Each test connects, a
    MARFA_E2E_URL=https://marfa.example.com MARFA_E2E_USERNAME=owner MARFA_E2E_PASSWORD=… pnpm test:e2e
    ```
 
-   Run `pnpm test:e2e:save`, `pnpm test:e2e:popup` and `pnpm test:e2e:menu` the same way for the saving, popup and menu tests.
+   Run `pnpm test:e2e:save`, `pnpm test:e2e:popup`, `pnpm test:e2e:menu` and `pnpm test:e2e:highlight` the same way for the saving, popup, menu and highlight tests.
 
 The Marfa must be reachable over `https` from this computer, and its owner must sign in with a password.
 
 - `MARFA_E2E_ADMIN_KEY=<key>`, a key with `grants.manage`, also checks that Marfa lists one Marfa for Chrome after Sign In Again is closed and signed in again. Start with no Marfa for Chrome approved (`marfa apps list`). In `popup.ts`, a key that can also purge items checks a page deleted elsewhere.
-- `MARFA_E2E_SCREENSHOTS=<folder>` saves screenshots of the Connect, Connected, Sign In Again and Settings pages there, from `popup.ts` the popup's states, light and dark, and from `menu.ts` the pill, each named after the design's frames.
+- `MARFA_E2E_SCREENSHOTS=<folder>` saves screenshots of the Connect, Connected, Sign In Again and Settings pages there, from `popup.ts` the popup's states, light and dark, from `menu.ts` the pill, and from `highlight.ts` the popup with its highlights, each named after the design's frames.
 - `MARFA_E2E_HEADED=1` shows the browser.
 
 ## What it can't check
 
 Chrome's own prompt for host access can't be answered from a test. The copy of the extension under test is granted the Marfa's address and `http://127.0.0.1` at install instead, so `chrome.permissions.request` resolves at once, as it does after the owner chooses Allow. Refused access is checked by making the page's `chrome.permissions.request` answer `false`. The request for access to all sites is checked only as far as Settings showing it once Chrome has granted it. The checks of what access is left use a copy granted the Marfa's address and all sites at install and then started again with them optional, so both stay active. Chrome counts that grant as never made at run time, so it would prompt when Settings asks for the Marfa's address again after access to all sites turns off; the test answers that request itself, and checks only that Settings makes it. Chrome grants an address the extension removed itself without a prompt, but only when it granted that address at run time. For the same reason, an `http` address that redirects is checked only as far as the Connect page asking for the `https` address; the unit tests cover the rest.
 
-A test can't open Chrome's own context menu either, so `menu.ts` clicks an item by dispatching `contextMenus.onClicked` in the worker, after moving the pointer over what the owner would right-click. That click grants no `activeTab`; the `http://127.0.0.1` access granted at install stands in for it. All sites are allowed by starting Chrome again with `<all_urls>` in the copy's manifest.
+A test can't open Chrome's own context menu either, so `menu.ts` clicks an item by dispatching `contextMenus.onClicked` in the worker, after moving the pointer over what the owner would right-click. That click grants no `activeTab`; the `http://127.0.0.1` access granted at install stands in for it. `highlight.ts` presses ⌃⇧H the same way, by dispatching `commands.onCommand`, and gives the tab on a page Chrome keeps from extensions the address a real press would show. All sites are allowed by starting Chrome again with `<all_urls>` in the copy's manifest.

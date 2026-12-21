@@ -1,4 +1,5 @@
 import { AskError } from './messages';
+import type { Problem } from './problems';
 import type { Status } from './session';
 
 /** What the popup's foot offers after a refusal. */
@@ -50,4 +51,10 @@ export function signedOutFoot(state: Exclude<Status['state'], 'connected'>): Foo
   return state === 'lapsed'
     ? foot('Your sign-in to Marfa ended', 'sign-in-again')
     : foot('Not connected to a Marfa', 'connect');
+}
+
+/** The foot when Save saved the page but not the highlight of its selection, for this reason when one is known. */
+export function highlightFoot(problem: Problem | null): Foot {
+  const refusal = readRefusal(new AskError(problem, false));
+  return foot('The highlight wasn’t saved', refusal.kind === 'foot' ? refusal.action : 'try-again');
 }

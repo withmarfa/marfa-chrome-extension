@@ -19,7 +19,8 @@ export type Problem =
   | { kind: 'no-article' }
   | { kind: 'no-image'; needsAccess: boolean }
   | { kind: 'not-image' }
-  | { kind: 'image-too-large' };
+  | { kind: 'image-too-large' }
+  | { kind: 'highlights-off' };
 
 export class ProblemError extends Error {
   constructor(readonly problem: Problem) {
@@ -68,5 +69,7 @@ export function wordsFor(problem: Problem): string {
       return 'This isn’t an image Marfa for Chrome can save.';
     case 'image-too-large':
       return 'This image is larger than 50 MB.';
+    case 'highlights-off':
+      return 'Highlights are turned off in Settings.';
   }
 }

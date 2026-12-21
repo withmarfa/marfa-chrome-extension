@@ -34,7 +34,6 @@ describe('readMetadata', () => {
       language: 'en-GB',
       siteName: 'Example',
       favicon: 'https://example.com/favicon.ico',
-      selection: null,
     });
   });
 
@@ -51,7 +50,6 @@ describe('readMetadata', () => {
       language: null,
       siteName: null,
       favicon: null,
-      selection: null,
     });
   });
 
@@ -115,17 +113,6 @@ describe('readMetadata', () => {
     expect(readMetadata(doc, 'https://example.com/story').image).toBe(
       'https://static.example/assets/a.png',
     );
-  });
-
-  it('reads the selection', () => {
-    document.body.innerHTML = '<p>Hello there, world</p>';
-    const text = document.querySelector('p')?.firstChild;
-    if (!text) throw new Error('no text');
-    const range = document.createRange();
-    range.setStart(text, 0);
-    range.setEnd(text, 11);
-    document.getSelection()?.addRange(range);
-    expect(readMetadata(document, 'https://example.com/').selection).toBe('Hello there');
   });
 });
 

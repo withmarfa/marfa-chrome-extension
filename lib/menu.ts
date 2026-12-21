@@ -34,7 +34,7 @@ const ANYWHERE: [Context, ...Context[]] = [
   'audio',
 ];
 
-type EntryId = 'save-link' | 'save-image' | 'save-page';
+type EntryId = 'highlight' | 'save-link' | 'save-image' | 'save-page';
 
 interface Entry {
   id: EntryId;
@@ -44,11 +44,9 @@ interface Entry {
   targetUrlPatterns?: string[];
 }
 
-/**
- * The submenu's items, in the order Chrome shows them. Highlight joins first, on `selection`, for the Highlight
- * kind, with its own case in `menuClick`.
- */
+/** The submenu's items, in the order Chrome shows them. */
 const ENTRIES: readonly Entry[] = [
+  { id: 'highlight', title: 'Highlight', kind: 'highlight', contexts: ['selection'] },
   { id: 'save-link', title: 'Save Link', kind: 'link', contexts: ['link'], targetUrlPatterns: WEB },
   { id: 'save-image', title: 'Save Image', kind: 'image', contexts: ['image'] },
   { id: 'save-page', title: 'Save Page', kind: 'page', contexts: ANYWHERE },
@@ -117,7 +115,7 @@ export class Menu {
 
 /** What a click on one of the items asks for, read from what Chrome passes `contextMenus.onClicked`. */
 export type MenuClick =
-  | { kind: 'page'; tabId: number; frameId: number; address: string }
+  | { kind: 'page' | 'highlight'; tabId: number; frameId: number; address: string }
   | {
       kind: 'link';
       tabId: number;
@@ -143,6 +141,11 @@ export interface ClickTab {
   title?: string;
 }
 
+/** What ⌃⇧H asks for: a highlight of the selection in the active tab's top frame. */
+export function highlightCommand(tab: ClickTab | undefined): MenuClick | null {
+  return menuClick({ menuItemId: 'highlight', frameId: 0 }, tab);
+}
+
 export function menuClick(info: ClickInfo, tab: ClickTab | undefined): MenuClick | null {
   const tabId = tab?.id;
   if (tabId === undefined || tabId < 0) return null;
@@ -152,6 +155,8 @@ export function menuClick(info: ClickInfo, tab: ClickTab | undefined): MenuClick
   switch (info.menuItemId) {
     case 'save-page':
       return address === '' ? null : { kind: 'page', tabId, frameId, address };
+    case 'highlight':
+      return address === '' ? null : { kind: 'highlight', tabId, frameId, address };
     case 'save-link':
       if (!info.linkUrl) return null;
       return {

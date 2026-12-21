@@ -175,6 +175,7 @@ try {
 
   const draft = {
     id: uuidv7(),
+    highlight: uuidv7(),
     note: 'Read on the train',
     tier: 'feed' as const,
     collection: collection.id,

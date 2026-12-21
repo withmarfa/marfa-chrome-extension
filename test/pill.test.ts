@@ -99,6 +99,28 @@ describe('the pill', () => {
     expect(host()?.style.top).toBe('356px');
   });
 
+  it('sits above the selection being highlighted', () => {
+    const range = document.createRange();
+    range.selectNodeContents(document.querySelector('p') as HTMLParagraphElement);
+    getSelection()?.addRange(range);
+    const own = Object.getOwnPropertyDescriptor(Range.prototype, 'getBoundingClientRect');
+    Object.defineProperty(Range.prototype, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ left: 100, top: 300, width: 400, height: 50 }),
+    });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      width: 120,
+      height: 36,
+    } as DOMRect);
+    expect(findTarget('highlight', null, 'one')).toBeNull();
+    drawPill({ saved: true, words: 'Saved', hint: null, ms: 1500 }, 'one');
+    expect(host()?.style.left).toBe('240px');
+    expect(host()?.style.top).toBe('256px');
+    if (own === undefined) Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect');
+    else Object.defineProperty(Range.prototype, 'getBoundingClientRect', own);
+    getSelection()?.removeAllRanges();
+  });
+
   it('stays inside the window, below the target when there is no room above', () => {
     const link = document.querySelector('a') as HTMLAnchorElement;
     rect(link, { left: 960, top: 10, width: 30, height: 20 });

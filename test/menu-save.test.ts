@@ -5,6 +5,7 @@ import type { MenuClick } from '../lib/menu';
 import {
   linkText,
   menuDraft,
+  onHighlightCommand,
   onMenuClick,
   pillFor,
   saveFromMenu,
@@ -14,6 +15,7 @@ import {
 import type { PageRead } from '../lib/page-read';
 import type { PageValues } from '../lib/page-values';
 import { ProblemError } from '../lib/problems';
+import { NO_SELECTION } from '../lib/selection';
 import type { PageSaved, SavedPage } from '../lib/save';
 import { SignedOutError } from '../lib/session';
 import { DEFAULT_HIGHLIGHTS, defaultKind, type Settings } from '../lib/settings';
@@ -41,7 +43,10 @@ const PAGE: PageValues = {
   language: null,
   siteName: null,
   favicon: null,
-  selection: 'A sentence the owner selected',
+  selection: {
+    quote: { exact: 'A sentence', prefix: '', suffix: ' the owner', start: 0, end: 10 },
+    text: 'A sentence',
+  },
   article: { article: { markdown: 'The text.', wordCount: 2 } },
 };
 
@@ -60,6 +65,7 @@ const SAVED: SavedPage = {
 
 const STORED: PopupDraft = {
   id: STORED_ID,
+  highlight: '0193a0b4-0000-7000-8000-0000000000ee',
   note: 'Read on the train',
   tier: 'library',
   collection: null,
@@ -81,7 +87,7 @@ function deps(
   return {
     area,
     drafts: new Drafts(area),
-    readPage: vi.fn(() => Promise.resolve(read)),
+    readPage: vi.fn<MenuSaveDeps['readPage']>(() => Promise.resolve(read)),
     settings: () => Promise.resolve(SETTINGS),
     newId: () => ID,
     answer: answer as unknown as MenuSaveDeps['answer'] & typeof answer,
@@ -96,6 +102,7 @@ describe('the draft Save Page uses', () => {
   it('is a new draft from the page settings when the popup kept none', () => {
     expect(menuDraft(null, { id: ID, settings: SETTINGS })).toEqual({
       id: ID,
+      highlight: expect.any(String) as unknown,
       note: '',
       tier: 'feed',
       collection: null,
@@ -114,9 +121,10 @@ describe('Save Page from the menu', () => {
     expect(d.answer).toHaveBeenCalledWith({
       kind: 'save-page',
       tabId: 7,
-      page: { ...PAGE, selection: null },
+      page: { ...PAGE, selection: NO_SELECTION },
       draft: {
         id: STORED_ID,
+        highlight: STORED.highlight,
         note: 'Read on the train',
         tier: 'library',
         collection: null,
@@ -201,6 +209,148 @@ describe('Save Page from the menu', () => {
     const d = deps({ readable: false });
     expect(await saveFromMenu(CLICK_PAGE, null, d)).toBe('unreadable');
     expect(d.answer).not.toHaveBeenCalled();
+  });
+});
+
+describe('Highlight from the menu and ⌃⇧H', () => {
+  const CLICK: MenuClick = { kind: 'highlight', tabId: 7, frameId: 0, address: ADDRESS };
+  const HIGHLIGHT_ID = '0193a0b4-0000-7000-8000-0000000000dd';
+  const QUICK: PageValues = { ...PAGE, article: { article: null, reason: 'not-read' } };
+
+  function highlighting(
+    found: 'saved' | 'ready' | 'binned',
+    saved: PageSaved = { existing: found === 'saved', page: SAVED, kind: 'article', skipped: [] },
+    quick: PageValues = QUICK,
+  ) {
+    const d = deps({ readable: true, page: quick }, saved);
+    d.readPage.mockImplementation((_tabId: number, parts?: { article?: false }) =>
+      Promise.resolve({ readable: true, page: parts?.article === false ? quick : PAGE }),
+    );
+    d.answer.mockImplementation((request: { kind: string }) =>
+      Promise.resolve(
+        request.kind === 'lookup'
+          ? found === 'ready'
+            ? { state: 'ready' }
+            : { state: found, page: SAVED }
+          : saved,
+      ),
+    );
+    const ids = [HIGHLIGHT_ID, ID];
+    return { ...d, newId: () => ids.shift() ?? ID };
+  }
+
+  const sent = (d: ReturnType<typeof highlighting>) =>
+    d.answer.mock.calls.map(([request]) => request).find((request) => request.kind === 'save-page');
+
+  it('adds the selection to a page already saved, from one read without the article', async () => {
+    const d = highlighting('saved');
+    expect(await saveFromMenu(CLICK, null, d)).toBe('saved');
+    expect(d.readPage.mock.calls).toEqual([[7, { article: false }]]);
+    expect(d.answer).toHaveBeenCalledWith({ kind: 'lookup', tabId: 7, page: QUICK });
+    expect(sent(d)).toMatchObject({
+      page: { selection: PAGE.selection },
+      draft: { id: ID, highlight: HIGHLIGHT_ID },
+    });
+  });
+
+  it('saves a page not saved yet in full, with the selection it read first', async () => {
+    const moved = { ...PAGE, selection: NO_SELECTION };
+    const d = highlighting('ready', undefined, QUICK);
+    d.readPage.mockImplementation((_tabId: number, parts?: { article?: false }) =>
+      Promise.resolve({ readable: true, page: parts?.article === false ? QUICK : moved }),
+    );
+    await d.drafts.keep(7, ADDRESS, STORED);
+    expect(await saveFromMenu(CLICK, null, d)).toBe('saved');
+    expect(d.readPage.mock.calls).toEqual([[7, { article: false }], [7]]);
+    expect(sent(d)).toMatchObject({
+      page: { article: PAGE.article, selection: PAGE.selection },
+      draft: { id: STORED_ID, highlight: HIGHLIGHT_ID, note: 'Read on the train' },
+    });
+    expect(await d.drafts.load(7, ADDRESS)).toBeNull();
+  });
+
+  it('saves a page that is only in the Bin as a new one, as Save Page does', async () => {
+    const d = highlighting('binned');
+    await saveFromMenu(CLICK, null, d);
+    expect(d.readPage).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['none', 'blank', 'field', 'editable', 'frame', 'too-long'] as const)(
+    'writes nothing for a selection it can’t highlight: %s',
+    async (reason) => {
+      const d = highlighting('saved', undefined, { ...QUICK, selection: { quote: null, reason } });
+      expect(await saveFromMenu(CLICK, null, d)).toEqual({ unselected: reason });
+      expect(d.answer).not.toHaveBeenCalled();
+    },
+  );
+
+  it('reads nothing when the menu was opened in a frame, whose selection is the frame’s own', async () => {
+    const d = highlighting('saved');
+    expect(await saveFromMenu({ ...CLICK, frameId: 3 }, null, d)).toEqual({ unselected: 'frame' });
+    expect(d.readPage).not.toHaveBeenCalled();
+    expect(d.answer).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing on a page it can’t read, such as Chrome’s own, the Web Store or a PDF', async () => {
+    const d = highlighting('saved');
+    d.readPage.mockResolvedValue({ readable: false });
+    expect(await saveFromMenu(CLICK, null, d)).toBe('unreadable');
+    expect(d.answer).not.toHaveBeenCalled();
+  });
+
+  it('reads nothing while the Highlight kind is off', async () => {
+    const d = highlighting('saved');
+    const off = structuredClone(SETTINGS);
+    off.kinds.highlight.enabled = false;
+    await expect(
+      saveFromMenu(CLICK, null, { ...d, settings: () => Promise.resolve(off) }),
+    ).rejects.toThrow('highlights-off');
+    expect(d.readPage).not.toHaveBeenCalled();
+  });
+
+  it('says the page is saved when its highlight isn’t', async () => {
+    const failed = { kind: 'unreachable', origin: ADDRESS } as const;
+    const d = highlighting('ready', {
+      existing: false,
+      page: SAVED,
+      kind: 'article',
+      skipped: [],
+      afterSaveFailed: failed,
+    });
+    expect(await saveFromMenu(CLICK, null, d)).toEqual({ notHighlighted: failed });
+  });
+
+  it('says so when the page is in the Bin', async () => {
+    const d = highlighting('saved', { existing: true, page: { ...SAVED, state: 'trashed' } });
+    expect(await saveFromMenu(CLICK, null, d)).toBe('in-bin');
+  });
+
+  it('runs ⌃⇧H in the tab’s top frame, and ignores it again while the first runs', async () => {
+    const d = highlighting('saved');
+    let finish!: () => void;
+    const lookedUp = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const answer = d.answer.getMockImplementation();
+    d.answer.mockImplementation(async (request: { kind: string }) => {
+      if (request.kind === 'lookup') await lookedUp;
+      return answer?.(request);
+    });
+    const find = vi.fn(() => Promise.resolve(null));
+    const pill = vi.fn<MenuClickDeps['pill']>(() => Promise.resolve());
+    const saving = new Set<string>();
+    const press = () => onHighlightCommand({ id: 7, url: ADDRESS }, { ...d, find, pill, saving });
+    const first = press();
+    await vi.waitFor(() => {
+      expect(d.answer).toHaveBeenCalledTimes(1);
+    });
+    await press();
+    finish();
+    await first;
+    expect(find).toHaveBeenCalledTimes(1);
+    expect(find).toHaveBeenCalledWith(CLICK, expect.any(String));
+    expect(pill.mock.calls.map(([, view]) => view.words)).toEqual(['Saved']);
+    expect(saving.size).toBe(0);
   });
 });
 
@@ -323,6 +473,32 @@ describe('the pill’s words', () => {
     [new Error('anything else'), 'Your Marfa didn’t save this', null],
   ])('names the problem: %s', (error, words, hint) => {
     expect(pillFor({ error })).toEqual({ saved: false, words, hint, ms: 5000 });
+  });
+
+  it.each([
+    ['none', 'Select text to highlight'],
+    ['field', 'Can’t highlight text you’re editing'],
+    ['frame', 'Can’t highlight text in this part of the page'],
+    ['too-long', 'This selection is too long to highlight'],
+  ] as const)('names a selection it can’t highlight: %s', (unselected, words) => {
+    expect(pillFor({ unselected })).toEqual({ saved: false, words, hint: null, ms: 5000 });
+  });
+
+  it('says the page is saved but not the highlight, and why when it knows', () => {
+    const words = 'The page is saved, but not the highlight';
+    expect(pillFor({ notHighlighted: { kind: 'unreachable', origin: ADDRESS } })).toMatchObject({
+      words,
+      hint: 'Can’t connect to your Marfa.',
+    });
+    expect(pillFor({ notHighlighted: { kind: 'not-allowed', type: null } })).toMatchObject({
+      words,
+      hint: 'Allow it in Marfa from Settings.',
+    });
+    expect(pillFor({ notHighlighted: null })).toMatchObject({ words, hint: null });
+    expect(pillFor({ error: new ProblemError({ kind: 'highlights-off' }) })).toMatchObject({
+      words: 'Highlights are turned off',
+      hint: 'Turn them on in Settings.',
+    });
   });
 
   it('names a page it can’t save, and a page in the Bin', () => {

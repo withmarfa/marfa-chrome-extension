@@ -589,7 +589,9 @@ select:focus-visible + *,
   min-width: 0;
 }
 
-.problem .t-call {
+.problem .t-call,
+.elsewhere {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

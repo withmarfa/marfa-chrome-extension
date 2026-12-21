@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Highlighter, type HighlighterDeps, type OnPageSettings } from '../lib/highlighter';
+import { Highlighter, type HighlighterDeps } from '../lib/highlighter';
 import type { Highlight } from '../lib/highlights';
 import { AskError, type Request } from '../lib/messages';
 import { OnPage, type BarActions, type CardActions } from '../lib/on-page';
 import type { RangeSet } from '../lib/painter';
-import type { Color } from '../lib/settings';
+import type { Color, OnPageSettings } from '../lib/settings';
 
 const WORDS = 'The hard part is not the trains. It is the paperwork between them.';
 const PAPERWORK = 'the paperwork';
@@ -85,14 +85,13 @@ async function answer(kind: Request['kind'], value: unknown): Promise<void> {
   await vi.advanceTimersByTimeAsync(0);
 }
 
-function highlighter(onPage: OnPageSettings = settings()) {
+function highlighter() {
   const deps: HighlighterDeps = {
     doc: document,
     ask: (request) =>
       new Promise((resolve, reject) => {
         waiting.push({ request, resolve: resolve as (answer: unknown) => void, reject });
       }),
-    settings: () => Promise.resolve(onPage),
     newId: () => `made-${String(++made)}`,
     painter: { registry, newSet: () => new FakeSet() },
     now: () => Date.now(),
@@ -123,10 +122,10 @@ function select(exact: string): void {
 
 /** Starts the highlighter on a saved page that holds `highlights`. */
 async function started(highlights: Highlight[] = [], onPage = settings()) {
-  const made_ = highlighter(onPage);
+  const made_ = highlighter();
   void made_.highlighter.start();
   await vi.advanceTimersByTimeAsync(0);
-  await answer('page-highlights', { saved: true, highlights });
+  await answer('page-highlights', { settings: onPage, saved: true, highlights });
   return made_;
 }
 
@@ -276,7 +275,11 @@ describe('moving to another page', () => {
     hidden = true;
     history.pushState(null, '', '/elsewhere');
     page.navigated();
-    await answer('page-highlights', { saved: true, highlights: [highlight('h1', PAPERWORK)] });
+    await answer('page-highlights', {
+      settings: settings(),
+      saved: true,
+      highlights: [highlight('h1', PAPERWORK)],
+    });
     expect(painted()).toBe(0);
   });
 
@@ -284,14 +287,22 @@ describe('moving to another page', () => {
     const { highlighter: page } = await started();
     history.pushState(null, '', '/elsewhere');
     page.navigated();
-    await answer('page-highlights', { saved: true, highlights: [highlight('h1', PAPERWORK)] });
+    await answer('page-highlights', {
+      settings: settings(),
+      saved: true,
+      highlights: [highlight('h1', PAPERWORK)],
+    });
     document.body.append(Object.assign(document.createElement('p'), { textContent: 'A pill' }));
     await vi.advanceTimersByTimeAsync(300);
     expect(sent('page-highlights')).toHaveLength(0);
     document.body.innerHTML = `<p>${WORDS}</p>`;
     document.querySelector('link')?.setAttribute('href', '/elsewhere');
     await vi.advanceTimersByTimeAsync(300);
-    await answer('page-highlights', { saved: true, highlights: [highlight('h2', 'the trains')] });
+    await answer('page-highlights', {
+      settings: settings(),
+      saved: true,
+      highlights: [highlight('h2', 'the trains')],
+    });
     expect(painted()).toBe(1);
   });
 
@@ -299,7 +310,7 @@ describe('moving to another page', () => {
     const { highlighter: page } = await started();
     history.pushState(null, '', '/elsewhere');
     page.navigated();
-    await answer('page-highlights', { saved: false });
+    await answer('page-highlights', { settings: settings(), saved: false });
     document.querySelector('link')?.setAttribute('href', '/elsewhere');
     await vi.advanceTimersByTimeAsync(300);
     expect(sent('page-highlights')).toHaveLength(1);
@@ -309,7 +320,7 @@ describe('moving to another page', () => {
     const { highlighter: page } = await started();
     history.pushState(null, '', '/elsewhere');
     page.navigated();
-    await answer('page-highlights', { saved: false });
+    await answer('page-highlights', { settings: settings(), saved: false });
     await vi.advanceTimersByTimeAsync(11_000);
     document.querySelector('link')?.setAttribute('href', '/elsewhere');
     document.body.append(Object.assign(document.createElement('p'), { textContent: 'Late' }));
@@ -332,12 +343,48 @@ describe('reading the highlights again', () => {
   });
 });
 
+describe('the settings, which the worker gives', () => {
+  function offered(inside: Inside): boolean {
+    const showBar = vi.spyOn(OnPage.prototype, 'showBar');
+    document.getSelection()?.removeAllRanges();
+    inside.pressed();
+    select(PAPERWORK);
+    inside.offerBar();
+    const shown = showBar.mock.calls.length > 0;
+    showBar.mockRestore();
+    return shown;
+  }
+
+  it('follows the settings in each answer, and a change the worker tells it of at once', async () => {
+    const { highlighter: page, inside } = await started(
+      [],
+      settings({ showBarOnSelection: false }),
+    );
+    expect(offered(inside)).toBe(false);
+    page.settingsChanged(settings());
+    expect(offered(inside)).toBe(true);
+  });
+
+  it('keeps a change the worker told it of over an answer read before it', async () => {
+    const { highlighter: page, inside } = await started();
+    page.refresh();
+    await vi.advanceTimersByTimeAsync(0);
+    page.settingsChanged(settings({ showBarOnSelection: false }));
+    await answer('page-highlights', { settings: settings(), saved: true, highlights: [] });
+    expect(offered(inside)).toBe(false);
+  });
+});
+
 describe('the paint rules', () => {
   it('are added to the page only once something is painted', async () => {
     const { highlighter: page } = await started([highlight('h1', 'words the page never shows')]);
     expect(document.adoptedStyleSheets).toHaveLength(0);
     page.refresh();
-    await answer('page-highlights', { saved: true, highlights: [highlight('h1', PAPERWORK)] });
+    await answer('page-highlights', {
+      settings: settings(),
+      saved: true,
+      highlights: [highlight('h1', PAPERWORK)],
+    });
     expect(document.adoptedStyleSheets).toHaveLength(1);
   });
 });

@@ -6,6 +6,7 @@ import {
   highlightAgain,
   knownCollection,
   newDraft,
+  opensOn,
   readyDraft,
   samePage,
   toSend,
@@ -337,6 +338,37 @@ describe('what Save answers', () => {
       changes: [{ field: 'collection', collection: null }],
       make: null,
     });
+  });
+});
+
+describe('a page saved elsewhere', () => {
+  const now = new Date('2026-12-20T09:00:00Z');
+  const defaults = { tier: 'library' as const, collection: null, tags: ['web'] };
+  const started = newDraft({ id: DRAFT.id, page: defaults, articleText: true, hasArticle: true });
+
+  it('opens on the draft while it holds what the owner set, else on the saved page', () => {
+    expect(opensOn(started, defaults)).toBe('saved');
+    expect(opensOn({ ...started, articleText: false }, defaults)).toBe('saved');
+    expect(opensOn({ ...started, collection: null, tags: [] }, defaults)).toBe('saved');
+    expect(opensOn({ ...started, note: 'Read later' }, defaults)).toBe('draft');
+    expect(opensOn({ ...started, tags: ['web', 'trains'] }, defaults)).toBe('draft');
+    expect(opensOn({ ...started, tier: 'feed' }, defaults)).toBe('draft');
+    expect(opensOn({ ...started, collection: 'c1' }, defaults)).toBe('draft');
+  });
+
+  it('says Save added the draft to it', () => {
+    const page = { ...SAVED, note: 'From my phone\n\nRead on the train' };
+    const after = afterSave({ existing: true, page, added: true }, DRAFT, DRAFT, now);
+    expect(after).toMatchObject({ kind: 'saved', added: true, changes: [] });
+    expect(afterSave({ existing: true, page }, DRAFT, DRAFT, now)).toMatchObject({ added: false });
+  });
+
+  it('keeps the page’s own note when the owner typed on while Save added theirs', () => {
+    const page = { ...SAVED, note: 'From my phone\n\nRead on the train' };
+    const typed = { ...DRAFT, note: 'Read on the train, then again' };
+    const after = afterSave({ existing: true, page, added: true }, DRAFT, typed, now);
+    const note = 'From my phone\n\nRead on the train, then again';
+    expect(after).toMatchObject({ shown: { note }, changes: [{ field: 'note', note }] });
   });
 });
 

@@ -3,7 +3,6 @@ import { defineUnlistedScript } from 'wxt/utils/define-unlisted-script';
 import { Highlighter } from '../lib/highlighter';
 import { ask, isToHighlighter } from '../lib/messages';
 import { PageRun } from '../lib/page-run';
-import { loadOnPage, ON_PAGE_KEYS } from '../lib/settings';
 import { uuidv7 } from '../lib/uuid';
 
 const KEY = Symbol.for('marfa-for-chrome.highlighter');
@@ -37,7 +36,6 @@ export default defineUnlistedScript(() => {
     new Highlighter({
       doc: document,
       ask,
-      settings: () => loadOnPage(browser.storage.sync),
       newId: () => uuidv7(),
       painter: {
         registry,
@@ -58,13 +56,9 @@ export default defineUnlistedScript(() => {
     if (sender.id !== browser.runtime.id || sender.tab !== undefined) return false;
     if (!isToHighlighter(message)) return false;
     if (message.kind === 'marfa-for-chrome.refresh') run.asked();
+    else if (message.kind === 'marfa-for-chrome.settings') run.settingsChanged(message.settings);
     else run.navigated();
     sendResponse(true);
     return false;
-  });
-  browser.storage.onChanged.addListener((changes, area) => {
-    if (area === 'sync' && Object.keys(changes).some((key) => ON_PAGE_KEYS.includes(key))) {
-      run.settingsChanged();
-    }
   });
 });

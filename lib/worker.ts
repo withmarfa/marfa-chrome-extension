@@ -45,6 +45,7 @@ import { Serial } from './serial';
 import { SignedOutError, type Session } from './session';
 import {
   isItemId,
+  loadOnPage,
   loadSettings,
   saveKind,
   typeIsLocked,
@@ -338,9 +339,13 @@ export function answerer(session: WorkerSession, deps: WorkerDeps): Answer {
         return listHighlights(marfa, request.pageId, { settings, catalog });
       }
       case 'page-highlights': {
-        const { marfa, context, at } = await savedPageAt(tab);
-        if (at === null) return { saved: false } satisfies PageHighlights;
-        return { saved: true, highlights: await listHighlights(marfa, at.page.id, context) };
+        const [settings, { marfa, context, at }] = await Promise.all([
+          loadOnPage(deps.sync),
+          savedPageAt(tab),
+        ]);
+        if (at === null) return { settings, saved: false } satisfies PageHighlights;
+        const highlights = await listHighlights(marfa, at.page.id, context);
+        return { settings, saved: true, highlights };
       }
       case 'add-highlight': {
         const made = readNewHighlight(request.highlight);

@@ -1,5 +1,5 @@
 import { MOST_QUOTE, PageText } from './anchor';
-import { linesOf, placeCard, selectionKind, showsBar, type Box, type Size } from './bar';
+import { linesOf, placeCard, placeMark, selectionKind, showsBar, type Box, type Size } from './bar';
 import { PAINT_BUDGET, RetryBudget } from './budget';
 import { paintRules } from './highlight-colors';
 import type { Highlight } from './highlights';
@@ -7,18 +7,11 @@ import { Later } from './later';
 import { AskError, type Answers, type HighlightChange, type Request } from './messages';
 import { OnPage, type Said } from './on-page';
 import { Painter, type PainterDeps } from './painter';
-import type { Color, HighlightOptions } from './settings';
-
-/** What the highlighter reads of Settings. */
-export interface OnPageSettings {
-  highlights: HighlightOptions;
-  highlightKind: boolean;
-}
+import type { Color, OnPageSettings } from './settings';
 
 export interface HighlighterDeps {
   doc: Document;
   ask: <R extends Request>(request: R) => Promise<Answers[R['kind']]>;
-  settings: () => Promise<OnPageSettings>;
   newId: () => string;
   painter: Omit<PainterDeps, 'root'>;
   now: () => number;
@@ -67,10 +60,51 @@ export function changedElsewhere(known: number, answered: number): boolean {
   return answered > known + 1;
 }
 
+function boxOf(rect: DOMRect): Box {
+  return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+}
+
 function boxesOf(range: Range): Box[] {
   return Array.from(range.getClientRects())
     .filter((rect) => rect.width > 0 || rect.height > 0)
-    .map((rect) => ({ left: rect.left, top: rect.top, width: rect.width, height: rect.height }));
+    .map(boxOf);
+}
+
+function blockOf(node: Node): Element | null {
+  let element = node instanceof Element ? node : node.parentElement;
+  while (element !== null) {
+    const display = getComputedStyle(element).display;
+    if (!display.startsWith('inline') && display !== 'contents') return element;
+    element = element.parentElement;
+  }
+  return null;
+}
+
+/** How many text nodes after a highlight are read to find where its last line ends. */
+const MOST_AFTER = 100;
+
+/** The boxes of the text after `range` in its block, up to the first on a line below `end`. */
+function textAfter(range: Range, end: Box): Box[] {
+  const start = range.endContainer;
+  const block = blockOf(start);
+  if (block === null) return [];
+  const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+  walker.currentNode = start;
+  const piece = block.ownerDocument.createRange();
+  const boxes: Box[] = [];
+  let node: Node | null = start instanceof Text ? start : walker.nextNode();
+  for (let read = 0; node instanceof Text && read < MOST_AFTER; read++) {
+    if (range.comparePoint(node, node.length) === 1) {
+      piece.setStart(node, node === start ? range.endOffset : 0);
+      piece.setEnd(node, node.length);
+      for (const rect of Array.from(piece.getClientRects())) {
+        if (rect.top >= end.top + end.height / 2) return boxes;
+        boxes.push(boxOf(rect));
+      }
+    }
+    node = walker.nextNode();
+  }
+  return boxes;
 }
 
 const INTERACTIVE =
@@ -102,6 +136,8 @@ export class Highlighter {
   private readonly budget: RetryBudget;
   private readonly sheet: CSSStyleSheet;
   private settings: OnPageSettings | null = null;
+  /** Counts the worker's messages that settings changed, so an answer read before one can't undo it. */
+  private settingsChanges = 0;
   private saved = false;
   private address = '';
   private generation = 0;
@@ -131,7 +167,7 @@ export class Highlighter {
 
   async start(): Promise<void> {
     this.listen();
-    await this.applySettings();
+    await this.whenShown(() => this.load());
   }
 
   /** Reads the page's highlights again, as after a save, a move to the Bin or a restore. */
@@ -150,9 +186,13 @@ export class Highlighter {
     void this.whenShown(() => this.load());
   }
 
-  /** Settings changed in any window. */
-  settingsChanged(): void {
-    void this.applySettings();
+  /** Settings changed in any window, as the worker tells every tab. */
+  settingsChanged(settings: OnPageSettings): void {
+    this.settingsChanges++;
+    this.useSettings(settings);
+    if (!showsBar(this.barConditions()) && this.ui.barChoosing) this.ui.hideBar();
+    if (!settings.highlights.showOnPages) this.ui.closeCard();
+    this.afterPaint();
   }
 
   /** Takes everything the highlighter put on the page off it, and stops listening. */
@@ -167,15 +207,9 @@ export class Highlighter {
     this.unstyle();
   }
 
-  private async applySettings(): Promise<void> {
-    const settings = await this.deps.settings();
-    const first = this.settings === null;
+  private useSettings(settings: OnPageSettings): void {
     this.settings = settings;
     this.painter.setVisible(settings.highlights.showOnPages);
-    if (!showsBar(this.barConditions()) && this.ui.barChoosing) this.ui.hideBar();
-    if (!settings.highlights.showOnPages) this.ui.closeCard();
-    this.afterPaint();
-    if (first) await this.whenShown(() => this.load());
   }
 
   private canonical(): string | null {
@@ -208,6 +242,7 @@ export class Highlighter {
     const generation = ++this.generation;
     const address = this.pageAddress();
     this.readAs = this.canonical();
+    const changes = this.settingsChanges;
     let answer: Answers['page-highlights'];
     try {
       answer = await this.deps.ask({ kind: 'page-highlights' });
@@ -218,6 +253,7 @@ export class Highlighter {
     this.address = address;
     this.loadedAt = this.deps.now();
     this.saved = answer.saved;
+    if (changes === this.settingsChanges) this.useSettings(answer.settings);
     this.budget.reset();
     this.painter.show(
       answer.saved
@@ -347,17 +383,17 @@ export class Highlighter {
   }
 
   private place(): void {
-    const height = innerHeight;
+    const view = { width: innerWidth, height: innerHeight };
     const marks = this.painter.noted().flatMap(({ highlight, range }) => {
       const rects = range.getClientRects();
       const last = rects[rects.length - 1];
-      if (last === undefined || last.bottom < 0 || last.top > height) return [];
+      if (last === undefined || last.bottom < 0 || last.top > view.height) return [];
+      const end = boxOf(last);
       return [
         {
           id: highlight.id,
           color: highlight.color,
-          left: last.right + 3,
-          top: last.bottom - last.height / 2 - 8,
+          ...placeMark(end, textAfter(range, end), view),
         },
       ];
     });

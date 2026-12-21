@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PageRun, type Runnable } from '../lib/page-run';
+import { DEFAULT_HIGHLIGHTS } from '../lib/settings';
+
+const ON_PAGE = { highlights: DEFAULT_HIGHLIGHTS, highlightKind: true };
 
 function runs() {
   const made: Record<keyof Runnable, ReturnType<typeof vi.fn>>[] = [];
@@ -33,7 +36,7 @@ describe('running the highlighter in a page', () => {
   it('does nothing in an Incognito tab until the owner’s gesture asks', () => {
     const { made, make } = runs();
     const run = new PageRun(make, true);
-    run.settingsChanged();
+    run.settingsChanged(ON_PAGE);
     run.navigated();
     expect(made).toHaveLength(0);
     run.asked();
@@ -48,7 +51,7 @@ describe('running the highlighter in a page', () => {
     run.navigated();
     expect(made[0]?.stop).toHaveBeenCalledTimes(1);
     expect(made[0]?.navigated).not.toHaveBeenCalled();
-    run.settingsChanged();
+    run.settingsChanged(ON_PAGE);
     expect(made[0]?.settingsChanged).not.toHaveBeenCalled();
     run.asked();
     expect(made).toHaveLength(2);

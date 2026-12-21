@@ -167,39 +167,6 @@ describe('savePage', () => {
     expect(await writes(marfa)[0]?.json()).toMatchObject({ type: 'core.bookmark' });
   });
 
-  it('answers a page saved elsewhere since the popup looked, and saves nothing', async () => {
-    const elsewhere = {
-      id: 'other',
-      type: 'core.bookmark',
-      title: null,
-      state: 'active',
-      fields: ['url'],
-    };
-    const marfa = marfaWith(
-      () =>
-        json({
-          item: {
-            id: 'other',
-            type: 'core.bookmark',
-            version: 3,
-            state: 'active',
-            tier: 'library',
-            properties: { notes: 'From my phone' },
-            created_at: '2026-12-19T10:00:00Z',
-            edges: {},
-          },
-          metadata: { item_id: 'other', tags: ['phone'], extensions: {} },
-        }),
-      [elsewhere],
-    );
-    const saved = await savePage(marfa, PAGE, DRAFT, context(), new Editor());
-    expect(saved).toMatchObject({
-      existing: true,
-      page: { id: 'other', note: 'From my phone', tags: ['phone'] },
-    });
-    expect(writes(marfa)).toEqual([]);
-  });
-
   it('saves a new item when the page is only in the Bin', async () => {
     const binned = {
       id: 'old',
@@ -577,6 +544,65 @@ describe('Try Again after a lost answer', () => {
       page: { id: ID },
       afterSaveFailed: { kind: 'not-saved', code: 'x' },
     });
+  });
+});
+
+describe('Save on a page saved elsewhere since the popup looked', () => {
+  const OTHER = '019b2f00-0000-7000-8000-0000000000b2';
+  const ELSEWHERE = {
+    id: OTHER,
+    type: 'core.bookmark',
+    state: 'active',
+    tier: 'library',
+    version: 3,
+    properties: { url: 'https://example.com/story', title: 'A story', notes: 'From my phone' },
+    tags: ['phone'],
+  };
+
+  it('adds the draft’s note, tier, collection and tags to it, keeping its own note and tags', async () => {
+    const { marfa, held } = keeper({ addresses: true, stored: ELSEWHERE });
+    const afterSaved = vi.fn(() => Promise.resolve());
+    const saved = await savePage(marfa, PAGE, DRAFT, { ...context(), afterSaved }, new Editor());
+    expect(held()).toMatchObject({
+      id: OTHER,
+      tier: 'feed',
+      collection: COLLECTION,
+      tags: ['phone', 'to read'],
+      properties: { notes: 'From my phone\n\nRead on the train' },
+    });
+    expect(saved).toMatchObject({
+      existing: true,
+      added: true,
+      page: {
+        id: OTHER,
+        version: held().version,
+        note: 'From my phone\n\nRead on the train',
+        tags: ['phone', 'to read'],
+      },
+    });
+    expect(marfa.sent.some((request) => new URL(request.url).pathname === '/items')).toBe(false);
+    expect(afterSaved).toHaveBeenCalledOnce();
+  });
+
+  it('writes nothing when the draft holds only what it started with', async () => {
+    const { marfa } = keeper({
+      addresses: true,
+      stored: { ...ELSEWHERE, tier: 'feed', collection: COLLECTION },
+    });
+    const untouched = { ...DRAFT, note: ' ', tier: 'library' as const, collection: null, tags: [] };
+    const saved = await savePage(marfa, PAGE, untouched, context(), new Editor());
+    expect(saved).toMatchObject({ existing: true, page: { id: OTHER, tier: 'feed' } });
+    expect(saved).not.toHaveProperty('added');
+    expect(writes(marfa)).toEqual([]);
+  });
+
+  it('adds the note once, so sending Save again adds nothing more', async () => {
+    const { marfa, held } = keeper({ addresses: true, stored: ELSEWHERE });
+    await savePage(marfa, PAGE, DRAFT, context(), new Editor());
+    const version = held().version;
+    const again = await savePage(marfa, PAGE, DRAFT, context(), new Editor());
+    expect(held().version).toBe(version);
+    expect(again).not.toHaveProperty('added');
   });
 });
 

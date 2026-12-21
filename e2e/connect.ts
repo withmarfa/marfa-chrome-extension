@@ -36,14 +36,33 @@ interface Stored {
   tokens?: { accessToken: string; refreshToken: string | null; expiresAt: number };
 }
 
-// A content script on 127.0.0.1 writes what it can read of `storage.local` into the page's title, as a content
-// script on any page could try.
+// A content script on 127.0.0.1 writes into the page's title what it can read and write of each storage area,
+// as a content script on any page could try.
 const PROBE = {
   matches: ['http://127.0.0.1/*'],
-  code: `chrome.storage.local.get(null).then(
-    (items) => { document.title = 'read ' + JSON.stringify(items); },
-    (error) => { document.title = 'refused ' + error.message; });`,
+  code: `const tried = (name, attempt) => attempt().then(
+    (items) => name + ' read ' + JSON.stringify(items ?? null),
+    (error) => name + ' refused ' + error.message);
+  Promise.all([
+    tried('local', () => chrome.storage.local.get(null)),
+    tried('sync', () => chrome.storage.sync.get(null)),
+    tried('sync-write', () => chrome.storage.sync.set({ probe: 1 })),
+    tried('session', () => chrome.storage.session.get(null)),
+  ]).then((results) => { document.title = results.join(' | '); });`,
 };
+
+/** What the probe managed, area by area, on a page it runs in. */
+async function probe(context: BrowserContext, port: number): Promise<string[]> {
+  const page = await context.newPage();
+  await page.goto(`http://127.0.0.1:${String(port)}/`);
+  await page.waitForFunction(() => document.title !== 'page');
+  const lines = (await page.title()).split(' | ');
+  await page.close();
+  return lines;
+}
+
+const allRefused = (lines: string[]) =>
+  lines.length === 4 && lines.every((line) => line.split(' ')[1] === 'refused');
 
 async function activeOrigins(page: Page): Promise<string[]> {
   return page.evaluate(async () => (await chrome.permissions.getAll()).origins ?? []);
@@ -221,15 +240,11 @@ try {
 
   let state = await stored(worker);
   check('tokens are kept in local storage', typeof state.tokens?.refreshToken === 'string');
-  const page = await context.newPage();
-  await page.goto(`http://127.0.0.1:${String(portOf(redirecting))}/`);
-  await page.waitForFunction(() => document.title !== 'page');
-  const probed = await page.title();
-  await page.close();
+  const probed = await probe(context, portOf(redirecting));
   check(
-    'a content script cannot read local storage',
-    probed.startsWith('refused') && !probed.includes(state.tokens?.refreshToken ?? '-'),
-    probed,
+    'a content script can read and write no storage area',
+    allRefused(probed) && !probed.join().includes(state.tokens?.refreshToken ?? '-'),
+    probed.join(' | '),
   );
   const synced = await worker.evaluate(() => chrome.storage.sync.get(null));
   check(
@@ -248,6 +263,12 @@ try {
   await context.close();
   context = await launch(profile, extension);
   worker = await workerOf(context);
+  const reopened = await probe(context, portOf(redirecting));
+  check(
+    'after Chrome restarts, a content script can read and write no storage area',
+    allRefused(reopened),
+    reopened.join(' | '),
+  );
   const settings = await openPage(context, 'settings.html');
   await settings.locator('[data-signed]:not([hidden])').waitFor();
   check(

@@ -30,8 +30,13 @@ import { WrittenText } from '../lib/written';
 const ALL_SITES = { origins: ['<all_urls>'] };
 
 export default defineBackground(() => {
-  // Content scripts can read `storage.local` unless told otherwise; Chrome keeps the level across restarts.
-  const ready = browser.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
+  // Content scripts can read `storage.local` and `storage.sync` unless told otherwise; Chrome keeps the level across
+  // restarts. `storage.session` is closed to them already.
+  const ready = Promise.all(
+    [browser.storage.local, browser.storage.sync].map((area) =>
+      area.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }),
+    ),
+  ).then(() => undefined);
   const session = new Session({
     fetch: (input, init) => globalThis.fetch(input, init),
     local: browser.storage.local,
@@ -104,9 +109,20 @@ export default defineBackground(() => {
   browser.permissions.onRemoved.addListener(() => {
     keepRegistration();
   });
+  /** Every tab, since a highlighter run under `activeTab` is in a tab `tabs.query` can't match by address. */
+  const tellSettings = async () => {
+    const [settings, tabs] = await Promise.all([loadOnPage(sync), browser.tabs.query({})]);
+    await Promise.all(
+      tabs.map(async (tab) => {
+        if (tab.id === undefined) return;
+        await tell(tab.id, { kind: 'marfa-for-chrome.settings', settings }).catch(() => undefined);
+      }),
+    );
+  };
   browser.storage.onChanged.addListener((changes, area) => {
     if (area === 'sync' && Object.keys(changes).some((key) => ON_PAGE_KEYS.includes(key))) {
       keepRegistration();
+      void tellSettings().catch(() => undefined);
     }
   });
   /** Under `activeTab` alone, the highlighter runs in a tab only once a click, the menu or ⌃⇧H lets it. */

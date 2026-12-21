@@ -6,6 +6,7 @@ import { SignedOutError } from '../lib/session';
 import { answerer, type WorkerDeps, type WorkerSession } from '../lib/worker';
 import { WrittenText } from '../lib/written';
 import { NO_SELECTION } from '../lib/selection';
+import { DEFAULT_HIGHLIGHTS } from '../lib/settings';
 
 const deps = {
   sync: { get: vi.fn(), set: vi.fn() },
@@ -198,6 +199,7 @@ describe('the worker’s answers', () => {
 });
 
 const ID = '019b2f00-0000-7000-8000-000000000001';
+const ON_PAGE = { highlights: DEFAULT_HIGHLIGHTS, highlightKind: true };
 const STORY = { address: 'https://example.com/story', canonical: null };
 
 /** A connected worker over a Marfa that has `addresses`, finds `found` and answers the rest with `handle`. */
@@ -628,13 +630,17 @@ describe('what a content script may ask', () => {
     });
     expect(readPage).toHaveBeenCalledWith(7, { article: false, selection: false });
     expect(await onPage({ saved: false }).ask({ kind: 'page-highlights' }, TAB)).toEqual({
+      settings: ON_PAGE,
       saved: false,
     });
   });
 
   it('answers nothing for a tab that has gone to another page since it asked', async () => {
     const { ask, sent } = onPage({ address: 'https://example.com/next' });
-    expect(await ask({ kind: 'page-highlights' }, TAB)).toEqual({ saved: false });
+    expect(await ask({ kind: 'page-highlights' }, TAB)).toEqual({
+      settings: ON_PAGE,
+      saved: false,
+    });
     expect(sent.some((request) => request.url.includes('/items/addresses'))).toBe(false);
   });
 

@@ -1,4 +1,5 @@
 import type { Change } from './edit';
+import { draftDefaults, hasOwnerInput, noteAfter, ownerSet } from './merge';
 import { MOST_COLLECTIONS, type Collection } from './pickers';
 import type { PageDraft, PageSaved, SavedPage } from './save';
 import type { Area } from './session';
@@ -25,7 +26,7 @@ export function samePage(one: string, other: string): boolean {
   return page !== null && page === pageOf(other);
 }
 
-interface DraftDefaults {
+interface NewDraft {
   id: string;
   page: Pick<KindSettings, 'tier' | 'collection' | 'tags'>;
   /** The Article text switch's last choice. */
@@ -33,17 +34,26 @@ interface DraftDefaults {
   hasArticle: boolean;
 }
 
-export function newDraft({ id, page, articleText, hasArticle }: DraftDefaults): PopupDraft {
+export function newDraft({ id, page, articleText, hasArticle }: NewDraft): PopupDraft {
   return {
     id,
     highlight: uuidv7(),
     note: '',
-    tier: page.tier === 'feed' ? 'feed' : 'library',
-    collection: page.collection,
-    tags: [...page.tags],
+    ...draftDefaults(page),
     articleText: articleText && hasArticle,
     newCollection: null,
   };
+}
+
+/**
+ * What the popup shows when the lookup finds the page saved: the draft, while it holds something the owner set
+ * (Save then adds it to the saved page), so nothing they typed is dropped unseen; else the saved page.
+ */
+export function opensOn(
+  draft: PopupDraft,
+  page: Pick<KindSettings, 'tier' | 'collection' | 'tags'>,
+): 'draft' | 'saved' {
+  return hasOwnerInput(ownerSet(draft, draftDefaults(page))) ? 'draft' : 'saved';
 }
 
 /** What Save sends: the collection to make first, when the draft chose one made in the picker, and the draft. */
@@ -106,6 +116,8 @@ export type AfterSave =
   | {
       kind: 'saved';
       page: SavedPage;
+      /** The page was saved elsewhere, and Save added the draft to it. */
+      added: boolean;
       savedAt: Date;
       draft: PopupDraft;
       /** The saved page, with what the owner changed while it saved in place of Marfa's older values. */
@@ -136,8 +148,8 @@ export function afterSave(
   const changes: Change[] = [];
   let make: Collection | null = null;
   if (now.note !== sent.note) {
-    shown.note = now.note;
-    changes.push({ field: 'note', note: now.note });
+    shown.note = noteAfter(page.note, sent.note, now.note);
+    changes.push({ field: 'note', note: shown.note });
   }
   if (now.tier !== sent.tier) {
     shown.tier = now.tier;
@@ -161,7 +173,8 @@ export function afterSave(
     changes.push({ field: 'article', on: now.articleText });
   }
   const savedAt = saved.existing ? new Date(page.savedAt) : at;
-  return { kind: 'saved', page, savedAt, draft, shown, changes, make };
+  const added = saved.existing && saved.added === true;
+  return { kind: 'saved', page, added, savedAt, draft, shown, changes, make };
 }
 
 const TIERS: readonly Tier[] = ['library', 'feed'];

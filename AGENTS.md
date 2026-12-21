@@ -52,7 +52,7 @@ Content scripts run inside web pages, so the service worker treats what they sen
 - `build/`: Vite plugins for the build. `defuddle-without-hosts.ts` builds Defuddle without the code that names other hosts (`lib/defuddle-extractors.ts` holds the extractors it keeps); `chrome-utf8.ts` escapes the Unicode noncharacters minifiers write out, since Chrome refuses to inject a file that holds one.
 - `assets/pages.css`: parts of Marfa's own page stylesheet, copied as they are (see its first lines). Prettier leaves it alone.
 - `public/`: copied into the build as it is. `icon/` holds the toolbar and store icons, made from the Marfa mark (flat, Sky), and `icon/saved/` the toolbar icon with its tick, for a saved page.
-- `test/`: Vitest tests. `e2e/`: the end-to-end tests against a real Marfa, of connecting, of saving, of the popup, of the context menu, of highlights and of highlights on the page (`e2e/README.md`).
+- `test/`: Vitest tests. `e2e/`: the end-to-end tests against a real Marfa, of connecting, of saving, of the popup, of the context menu, of highlights, of highlights on the page and of the owner's flows from end to end, and the script that draws the design's frames on real pages (`e2e/README.md`). `browser.ts` and `page-parts.ts` hold what they share.
 - `scripts/`: the CI change classifier, the pull request description check and the report of a failure on `main`, each with its test.
 
 ## Connecting and signing in
@@ -83,6 +83,8 @@ pnpm test:e2e:popup     # the same for the popup
 pnpm test:e2e:menu      # the same for the context menu
 pnpm test:e2e:highlight # the same for highlights
 pnpm test:e2e:on-page   # the same for highlights on the page: painting, the bar and the card
+pnpm test:e2e:flows     # the same for the owner's flows: an owner type, Marfa blocked, Chrome started again
+pnpm test:e2e:frames    # draws the design's frames on real web pages into MARFA_E2E_SCREENSHOTS
 ```
 
 - `wxt.config.ts` writes the manifest. Its `key` fixes the extension ID for every install from source (README, "The extension ID"). Nobody holds the matching private key, so nothing can be packed as this ID; the Chrome Web Store will assign its own.
@@ -94,7 +96,7 @@ pnpm test:e2e:on-page   # the same for highlights on the page: painting, the bar
 - Keep decisions in plain functions that take what they need, so they can be tested without a browser.
 - Code that reads a `Document` is tested in jsdom: start the file with `// @vitest-environment jsdom`.
 - `test/fixtures/types.ts` is a real `GET /types` from a test Marfa at the client's version, with a plugin's types included and `description` and `guidance` left out. Regenerate it the same way when the client version moves.
-- After a change to connecting, signing in or the session, run `pnpm test:e2e` against a throwaway Marfa, and after a change to saving, `pnpm test:e2e:save`, after a change to the popup, `pnpm test:e2e:popup`, after a change to the context menu, `pnpm test:e2e:menu`, after a change to highlights, `pnpm test:e2e:highlight`, and after a change to the highlighter, `pnpm test:e2e:on-page`. None runs in CI.
+- After a change to connecting, signing in or the session, run `pnpm test:e2e` against a throwaway Marfa, and after a change to saving, `pnpm test:e2e:save`, after a change to the popup, `pnpm test:e2e:popup`, after a change to the context menu, `pnpm test:e2e:menu`, after a change to highlights, `pnpm test:e2e:highlight`, and after a change to the highlighter, `pnpm test:e2e:on-page`. Before a release, run every suite, `pnpm test:e2e:flows` among them, and `pnpm test:e2e:frames`, and put its screenshots beside the design's frames. None runs in CI.
 
 ## CI
 

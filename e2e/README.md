@@ -76,6 +76,16 @@
 - without access to all sites, nothing painted until the toolbar button looks the page up, or ⌃⇧H runs the highlighter;
 - Disconnect at the end, which revokes the app.
 
+`flows.ts` runs the owner's flows from end to end, with Chrome reaching the Marfa through a proxy on this computer that can refuse the Marfa's address. With `MARFA_E2E_ADMIN_KEY`, it registers an owner type, Reading, with a URL field, and checks:
+
+- choosing Reading for Page in Settings, which says the extension can't save it yet, and Allow in Marfa, approved on Marfa's own page, after which the popup saves the page as Reading;
+- a highlight from the bar on that page;
+- the Marfa's address refused while connected: the popup says so with Try Again, the menu's Save Page says so, the bar says so and paints nothing, and the card says so with Try Again; then, with the address back, each one saves;
+- Chrome started again: still signed in, the page's highlights painted, and the toolbar tick back;
+- Disconnect at the end, which revokes the app. It deletes the items it made for good.
+
+`frames.ts` draws each frame of the design the extension shows into `MARFA_E2E_SCREENSHOTS`, light and dark, on real web pages: a long Wikipedia article, a page with no picture, a page with no article, an app that navigates in place, and pages the extension can't read (a `chrome://` page, the Chrome Web Store and a PDF). It checks only what a frame needs, and needs the internet and `MARFA_E2E_ADMIN_KEY`, with which it registers Reading and deletes the items it made for good. Put each screenshot beside its frame to compare them.
+
 None runs in CI, because each needs a Marfa to sign in to.
 
 ## Run it
@@ -95,11 +105,11 @@ Use a throwaway Marfa, never one that holds data you keep. Each test connects, a
    MARFA_E2E_URL=https://marfa.example.com MARFA_E2E_USERNAME=owner MARFA_E2E_PASSWORD=… pnpm test:e2e
    ```
 
-   Run `pnpm test:e2e:save`, `pnpm test:e2e:popup`, `pnpm test:e2e:menu`, `pnpm test:e2e:highlight` and `pnpm test:e2e:on-page` the same way for the saving, popup, menu, highlight and on-page tests.
+   Run `pnpm test:e2e:save`, `pnpm test:e2e:popup`, `pnpm test:e2e:menu`, `pnpm test:e2e:highlight`, `pnpm test:e2e:on-page`, `pnpm test:e2e:flows` and `pnpm test:e2e:frames` the same way for the saving, popup, menu, highlight, on-page and flows tests and the frames.
 
 The Marfa must be reachable over `https` from this computer, and its owner must sign in with a password.
 
-- `MARFA_E2E_ADMIN_KEY=<key>`, a key with `grants.manage`, also checks that Marfa lists one Marfa for Chrome after Sign In Again is closed and signed in again. Start with no Marfa for Chrome approved (`marfa apps list`). In `popup.ts`, a key that can also purge items checks a page deleted elsewhere.
+- `MARFA_E2E_ADMIN_KEY=<key>`, a key with `grants.manage`, also checks that Marfa lists one Marfa for Chrome after Sign In Again is closed and signed in again. Start with no Marfa for Chrome approved (`marfa apps list`). In `popup.ts`, a key that can also purge items checks a page deleted elsewhere. `flows.ts` and `frames.ts` need a key that can also register types and purge items.
 - `MARFA_E2E_SCREENSHOTS=<folder>` saves screenshots of the Connect, Connected, Sign In Again and Settings pages there, from `popup.ts` the popup's states, light and dark, from `menu.ts` the pill, from `highlight.ts` the popup with its highlights, and from `on-page.ts` the bar, Saved and the card on a light and a dark page, each named after the design's frames.
 - `MARFA_E2E_HEADED=1` shows the browser.
 

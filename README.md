@@ -2,7 +2,7 @@
 
 Save pages, links and images to your own Marfa from Chrome, and highlight on any page.
 
-Marfa for Chrome is early work.
+Marfa for Chrome is early work. The Marfa docs explain how to [add it to Chrome](https://docs.marfa.so/use/add-marfa-for-chrome) and how to [save from it](https://docs.marfa.so/use/save-from-chrome).
 
 ## What it does
 

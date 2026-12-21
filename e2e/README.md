@@ -59,11 +59,27 @@
 - Marfa refusing the highlight while its page saves, from ⌃⇧H and from the popup, and Try Again;
 - Disconnect at the end, which revokes the app.
 
+`on-page.ts` checks the highlighter on pages it serves from this computer, reading the bar, Saved, the card and the note marks through their closed shadow root over the DevTools protocol, and what is painted through `CSS.highlights`, which the page shares. It checks:
+
+- the worker registering the highlighter for the top frame of web pages with access to all sites, and the highlighter running as a page loads;
+- the bar on a selection on a saved page, with six colors and Add Note, and none for words in a field or in text being edited; a color, which paints the highlight, shows Saved and reaches Marfa; and Add Note, which saves in the default color and opens the card with the note focused;
+- the card on a click: its color, a color change applied at once, a note saved after a pause and on close, the note mark at the highlight's end and its click, Escape and a click elsewhere, and Delete;
+- a selection over a highlight, which makes a second one, with a click where they overlap opening the newest;
+- a reload, and running the highlighter again, which paints nothing twice;
+- a version conflict and an unreachable Marfa while the card saves, with Try Again;
+- two tabs on one page, where a highlight made in one is painted in the other, and one deleted in one leaves the other and closes its open card;
+- the system dark on a light page and the page dark with the system light, where the bar and the card follow the system;
+- a page whose CSS fights back, a page that renders its text again, a page that adds its text late, and a page that navigates in place;
+- the Highlights settings reaching an open tab without a reload, and the registration following the switches and access to all sites, turned off and on again;
+- an unreachable Marfa when the page loads, with nothing drawn;
+- without access to all sites, nothing painted until the toolbar button looks the page up, or ⌃⇧H runs the highlighter;
+- Disconnect at the end, which revokes the app.
+
 None runs in CI, because each needs a Marfa to sign in to.
 
 ## Run it
 
-Use a throwaway Marfa, never one that holds data you keep. Each test connects, approves and disconnects as its owner, and registers an app called Marfa for Chrome each time it runs. `save.ts`, `popup.ts`, `menu.ts` and `highlight.ts` also leave the items they made in the Bin. A run that stops part-way can leave the app approved; revoke it with `marfa apps revoke`.
+Use a throwaway Marfa, never one that holds data you keep. Each test connects, approves and disconnects as its owner, and registers an app called Marfa for Chrome each time it runs. `save.ts`, `popup.ts`, `menu.ts`, `highlight.ts` and `on-page.ts` also leave the items they made in the Bin. A run that stops part-way can leave the app approved; revoke it with `marfa apps revoke`.
 
 1. Install Playwright's Chromium once:
 
@@ -78,16 +94,18 @@ Use a throwaway Marfa, never one that holds data you keep. Each test connects, a
    MARFA_E2E_URL=https://marfa.example.com MARFA_E2E_USERNAME=owner MARFA_E2E_PASSWORD=… pnpm test:e2e
    ```
 
-   Run `pnpm test:e2e:save`, `pnpm test:e2e:popup`, `pnpm test:e2e:menu` and `pnpm test:e2e:highlight` the same way for the saving, popup, menu and highlight tests.
+   Run `pnpm test:e2e:save`, `pnpm test:e2e:popup`, `pnpm test:e2e:menu`, `pnpm test:e2e:highlight` and `pnpm test:e2e:on-page` the same way for the saving, popup, menu, highlight and on-page tests.
 
 The Marfa must be reachable over `https` from this computer, and its owner must sign in with a password.
 
 - `MARFA_E2E_ADMIN_KEY=<key>`, a key with `grants.manage`, also checks that Marfa lists one Marfa for Chrome after Sign In Again is closed and signed in again. Start with no Marfa for Chrome approved (`marfa apps list`). In `popup.ts`, a key that can also purge items checks a page deleted elsewhere.
-- `MARFA_E2E_SCREENSHOTS=<folder>` saves screenshots of the Connect, Connected, Sign In Again and Settings pages there, from `popup.ts` the popup's states, light and dark, from `menu.ts` the pill, and from `highlight.ts` the popup with its highlights, each named after the design's frames.
+- `MARFA_E2E_SCREENSHOTS=<folder>` saves screenshots of the Connect, Connected, Sign In Again and Settings pages there, from `popup.ts` the popup's states, light and dark, from `menu.ts` the pill, from `highlight.ts` the popup with its highlights, and from `on-page.ts` the bar, Saved and the card on a light and a dark page, each named after the design's frames.
 - `MARFA_E2E_HEADED=1` shows the browser.
 
 ## What it can't check
 
 Chrome's own prompt for host access can't be answered from a test. The copy of the extension under test is granted the Marfa's address and `http://127.0.0.1` at install instead, so `chrome.permissions.request` resolves at once, as it does after the owner chooses Allow. Refused access is checked by making the page's `chrome.permissions.request` answer `false`. The request for access to all sites is checked only as far as Settings showing it once Chrome has granted it. The checks of what access is left use a copy granted the Marfa's address and all sites at install and then started again with them optional, so both stay active. Chrome counts that grant as never made at run time, so it would prompt when Settings asks for the Marfa's address again after access to all sites turns off; the test answers that request itself, and checks only that Settings makes it. Chrome grants an address the extension removed itself without a prompt, but only when it granted that address at run time. For the same reason, an `http` address that redirects is checked only as far as the Connect page asking for the `https` address; the unit tests cover the rest.
 
-A test can't open Chrome's own context menu either, so `menu.ts` clicks an item by dispatching `contextMenus.onClicked` in the worker, after moving the pointer over what the owner would right-click. That click grants no `activeTab`; the `http://127.0.0.1` access granted at install stands in for it. `highlight.ts` presses ⌃⇧H the same way, by dispatching `commands.onCommand`, and gives the tab on a page Chrome keeps from extensions the address a real press would show. All sites are allowed by starting Chrome again with `<all_urls>` in the copy's manifest.
+A test can't open Chrome's own context menu either, so `menu.ts` clicks an item by dispatching `contextMenus.onClicked` in the worker, after moving the pointer over what the owner would right-click. That click grants no `activeTab`; the `http://127.0.0.1` access granted at install stands in for it. `highlight.ts` presses ⌃⇧H the same way, by dispatching `commands.onCommand`, and gives the tab on a page Chrome keeps from extensions the address a real press would show. All sites are allowed by starting Chrome again with `<all_urls>` in the copy's manifest. `on-page.ts` starts with a copy granted all sites and then started again with them optional, as above, so it can turn access to all sites off and on.
+
+Playwright's headless Chromium emulates a device scale factor of 2, under which Chrome's `highlightsFromPoint` finds nothing, so `on-page.ts` checks clicks on a highlight through the painter's other way of finding them, the caret position.

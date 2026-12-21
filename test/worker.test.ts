@@ -379,6 +379,28 @@ describe('the worker’s saving answers', () => {
     expect(showIcon).toHaveBeenLastCalledWith(7, STORY.address, 'saved');
   });
 
+  it('moves the highlights still out of the Bin with Try Again, and not the page again', async () => {
+    const store = itemStore();
+    store.put({ id: ID, type: 'core.bookmark', state: 'trashed', properties: {} });
+    const left = '019b2f00-0000-7000-8000-0000000000a1';
+    store.put({
+      id: left,
+      type: 'core.highlight',
+      properties: { exact: 'A story' },
+      edges: {
+        'excerpt-of': {
+          data: [{ type: 'excerpt-of', from_id: left, to_id: ID }],
+          next_cursor: null,
+        },
+      },
+    });
+    const { ask } = connected(store.handler);
+    expect(
+      await ask({ kind: 'bin', tabId: 7, address: STORY.address, id: ID, rest: true }),
+    ).toEqual({ ids: [left] });
+    expect(store.items.get(left)?.state).toBe('trashed');
+  });
+
   it('finishes a save the popup no longer waits for', async () => {
     let answer!: () => void;
     const reply = new Promise<void>((resolve) => (answer = resolve));

@@ -30,6 +30,7 @@ import {
 } from './pickers';
 import type { FromTab } from './router';
 import {
+  binItems,
   binPage,
   findPage,
   readSaved,
@@ -279,7 +280,9 @@ export function answerer(session: WorkerSession, deps: WorkerDeps): Answer {
         const marfa = handled(marfaOf(session));
         const binned = await editor.inTurn(request.id, async () => {
           const ready = await marfa;
-          return binPage(ready, request.id, (page) => binnedWith(ready, page));
+          return request.rest === true
+            ? binItems(ready, await binnedWith(ready, request.id))
+            : binPage(ready, request.id, (page) => binnedWith(ready, page));
         });
         await deps.showIcon(request.tabId, request.address, 'ready');
         return binned;

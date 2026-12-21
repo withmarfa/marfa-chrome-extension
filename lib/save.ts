@@ -415,15 +415,10 @@ export interface Binned {
 }
 
 /**
- * Moves the page to the Bin, with whatever goes with it, and answers every item moved, for Undo. Marfa moves each
- * request's items all or none; the page goes in the first, so when that fails nothing moved.
+ * Moves the items to the Bin, `MOST_TRASHED` to a request, and answers those moved and those a later request could not
+ * move. Marfa moves each request's items all or none, so when the first fails nothing moved, and it throws.
  */
-export async function binPage(
-  marfa: Marfa,
-  id: string,
-  goesWith: (id: string) => Promise<string[]>,
-): Promise<Binned> {
-  const ids = [id, ...(await goesWith(id))];
+export async function binItems(marfa: Marfa, ids: string[]): Promise<Binned> {
   for (let at = 0; at < ids.length; at += MOST_TRASHED) {
     const items = ids.slice(at, at + MOST_TRASHED).map((each) => ({ id: each }));
     try {
@@ -435,6 +430,15 @@ export async function binPage(
     }
   }
   return { ids };
+}
+
+/** Moves the page to the Bin, in the first request, with whatever goes with it, and answers every item moved, for Undo. */
+export async function binPage(
+  marfa: Marfa,
+  id: string,
+  goesWith: (id: string) => Promise<string[]>,
+): Promise<Binned> {
+  return binItems(marfa, [id, ...(await goesWith(id))]);
 }
 
 function alreadyRestored(error: unknown): boolean {

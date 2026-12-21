@@ -12,7 +12,7 @@ import {
   restorePage,
   type NewHighlight,
 } from '../lib/highlights';
-import { binPage } from '../lib/save';
+import { binItems, binPage } from '../lib/save';
 import { DEFAULT_HIGHLIGHTS, defaultKind, type Settings } from '../lib/settings';
 import { KINDS } from '../lib/sources';
 import { typeCatalog } from '../lib/types';
@@ -316,6 +316,32 @@ describe('the Bin, with a page’s highlights', () => {
     const restored = await restorePage(marfa, binned.ids);
     expect(restored.map((item) => item.id)).toEqual([...binned.ids.slice(1), PAGE]);
     expect(store.items.get(OTHER_PAGE)?.state).toBe('active');
+    expect([...store.items.values()].every((item) => item.state === 'active')).toBe(true);
+  });
+
+  it('moves the rest with Try Again after a later batch failed, and Undo brings all back', async () => {
+    const { store } = withHighlights(25);
+    let fail = true;
+    const marfa = testMarfa(async (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/items/trash-named' && fail) {
+        const { items } = (await request.clone().json()) as { items: unknown[] };
+        if (!items.some((item) => (item as { id: string }).id === PAGE)) {
+          fail = false;
+          return new Response(null, { status: 503 });
+        }
+      }
+      return store.handler(request);
+    });
+    const first = await binPage(marfa, PAGE, (page) => binnedWith(marfa, page));
+    expect(first.ids).toHaveLength(20);
+    expect(first.notBinned?.ids).toHaveLength(6);
+    const rest = await binItems(marfa, await binnedWith(marfa, PAGE));
+    expect(rest.ids).toEqual(first.notBinned?.ids);
+    expect([...store.items.values()].filter((item) => item.state === 'active')).toEqual([
+      store.items.get(OTHER_PAGE),
+    ]);
+    await restorePage(marfa, [...first.ids, ...rest.ids]);
     expect([...store.items.values()].every((item) => item.state === 'active')).toBe(true);
   });
 

@@ -632,6 +632,13 @@ select:focus-visible + *,
   visibility: hidden;
 }
 
+.body[data-binned-problem] > :is(.foot, .sep[data-foot-sep]) {
+  position: relative;
+  z-index: 1;
+  visibility: visible;
+  background: var(--sheet);
+}
+
 .menu {
   position: absolute;
   width: 160px;

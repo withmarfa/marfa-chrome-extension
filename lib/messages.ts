@@ -49,7 +49,8 @@ export type Request =
   | { kind: 'lookup'; tabId: number; page: PageAddress }
   | { kind: 'save-page'; tabId: number; page: PageValues; draft: PageDraft }
   | { kind: 'edit-page'; edit: EditRequest }
-  | { kind: 'bin'; tabId: number; address: string; id: string }
+  /** `rest`: the page is in the Bin already; move its highlights still out of it. */
+  | { kind: 'bin'; tabId: number; address: string; id: string; rest?: true }
   | { kind: 'restore'; tabId: number; address: string; ids: string[] }
   | { kind: 'collections'; query?: string }
   | { kind: 'new-collection'; title: string; id: string }

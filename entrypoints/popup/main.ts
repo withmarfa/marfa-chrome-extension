@@ -14,7 +14,7 @@ import {
   type PopupDraft,
 } from '../../lib/draft';
 import type { Change, Edited } from '../../lib/edit';
-import { passageOf } from '../../lib/highlight-list';
+import { binnedView, passageOf } from '../../lib/highlight-list';
 import type { Highlight } from '../../lib/highlights';
 import { focusOf, pressesSave } from '../../lib/keys';
 import { LiveEdits, type LiveItem } from '../../lib/live-edit';
@@ -32,7 +32,7 @@ import {
   type Action,
   type Foot,
 } from '../../lib/refusal';
-import type { PageDraft, SavedPage } from '../../lib/save';
+import type { Binned, PageDraft, SavedPage } from '../../lib/save';
 import { savedWhen } from '../../lib/saved-when';
 import { loadSettings, saveArticleText } from '../../lib/settings';
 import { suggestTags, tagChange, withTags } from '../../lib/tags';
@@ -229,6 +229,7 @@ function renderFoot(): void {
   $('[data-foot-sep]', HTMLElement).hidden = mode.kind === 'loading' && values === null;
   foot.hidden = mode.kind === 'loading' && values === null;
   body.toggleAttribute('data-binned-view', mode.kind === 'binned');
+  body.toggleAttribute('data-binned-problem', mode.kind === 'binned' && problem !== null);
   show(
     '[data-highlights]',
     (mode.kind === 'saved' || mode.kind === 'binned') && highlights.length > 0,
@@ -445,18 +446,41 @@ async function moveToBin(): Promise<void> {
   const page = { ...mode.page, ...mode.edits.item, ...fields };
   busy = true;
   try {
-    const { ids } = await ask({ kind: 'bin', tabId: tab.id, address: tab.url, id: page.id });
-    mode = { kind: 'binned', page, ids };
-    const others = ids.length - 1;
-    $('[data-binned-words]', HTMLElement).textContent =
-      others === 0
-        ? 'Moved to the bin.'
-        : `Moved to the bin, with ${String(others)} ${others === 1 ? 'highlight' : 'highlights'}.`;
+    const binned = await ask({ kind: 'bin', tabId: tab.id, address: tab.url, id: page.id });
     busy = false;
-    renderFoot();
+    showBinned(page, [], binned);
   } catch (error) {
     busy = false;
     await showRefusal(error, () => void moveToBin());
+  }
+}
+
+function showBinned(page: SavedPage, before: string[], binned: Binned): void {
+  const { ids, words, left } = binnedView(before, binned);
+  mode = { kind: 'binned', page, ids };
+  $('[data-binned-words]', HTMLElement).textContent = words;
+  problem = left === null ? null : { ...left, retry: () => void binRest(page, ids) };
+  renderFoot();
+}
+
+/** Try Again after Move to Bin left some of the page's highlights out of the Bin. */
+async function binRest(page: SavedPage, before: string[]): Promise<void> {
+  if (busy) return;
+  busy = true;
+  renderFoot();
+  try {
+    const binned = await ask({
+      kind: 'bin',
+      tabId: tab.id,
+      address: tab.url,
+      id: page.id,
+      rest: true,
+    });
+    busy = false;
+    showBinned(page, before, binned);
+  } catch (error) {
+    busy = false;
+    await showRefusal(error, () => void binRest(page, before));
   }
 }
 

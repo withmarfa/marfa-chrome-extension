@@ -113,6 +113,7 @@ async function highlightFromMenu(click: MenuClick, deps: MenuSaveDeps): Promise<
   if (!(await deps.settings()).kinds.highlight.enabled) {
     throw new ProblemError({ kind: 'highlights-off' });
   }
+  if (click.frameId !== 0) return { unselected: 'frame' };
   const quick = await deps.readPage(click.tabId, { article: false });
   if (!quick.readable) return 'unreadable';
   const { selection } = quick.page;

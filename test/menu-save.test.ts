@@ -284,6 +284,13 @@ describe('Highlight from the menu and ⌃⇧H', () => {
     },
   );
 
+  it('reads nothing when the menu was opened in a frame, whose selection is the frame’s own', async () => {
+    const d = highlighting('saved');
+    expect(await saveFromMenu({ ...CLICK, frameId: 3 }, null, d)).toEqual({ unselected: 'frame' });
+    expect(d.readPage).not.toHaveBeenCalled();
+    expect(d.answer).not.toHaveBeenCalled();
+  });
+
   it('writes nothing on a page it can’t read, such as Chrome’s own, the Web Store or a PDF', async () => {
     const d = highlighting('saved');
     d.readPage.mockResolvedValue({ readable: false });

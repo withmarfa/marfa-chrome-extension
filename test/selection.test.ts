@@ -74,6 +74,13 @@ describe('readSelection', () => {
     expect(readSelection(document, ADDRESS)).toEqual({ quote: null, reason: 'frame' });
   });
 
+  it('takes no older selection of the page while a frame has the focus', () => {
+    show('<p id="picked">Older words.</p><iframe></iframe>');
+    selectContents('#picked');
+    document.querySelector('iframe')?.focus();
+    expect(readSelection(document, ADDRESS)).toEqual({ quote: null, reason: 'frame' });
+  });
+
   it('refuses a quote longer than Marfa keeps', () => {
     show(`<p id="picked">${'word '.repeat(MOST_QUOTE / 5 + 1)}</p>`);
     selectContents('#picked');

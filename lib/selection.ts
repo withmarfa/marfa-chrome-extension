@@ -72,12 +72,13 @@ function markdownOf(doc: Document, range: Range, address: string): string {
 export function readSelection(doc: Document, address: string): Selection {
   const active = doc.activeElement;
   if (inField(active)) return { quote: null, reason: 'field' };
+  // A focused frame holds the selection the owner sees; the page's own may be an older one.
+  if (active instanceof HTMLIFrameElement || active?.localName === 'frame') {
+    return { quote: null, reason: 'frame' };
+  }
   const selection = doc.getSelection();
   const range = selection !== null && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
-  if (range === null || range.collapsed) {
-    const framed = active instanceof HTMLIFrameElement || active?.localName === 'frame';
-    return { quote: null, reason: framed ? 'frame' : 'none' };
-  }
+  if (range === null || range.collapsed) return { quote: null, reason: 'none' };
   const common = range.commonAncestorContainer;
   const element = common instanceof Element ? common : common.parentElement;
   if (element instanceof HTMLElement && element.isContentEditable) {

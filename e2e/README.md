@@ -109,7 +109,7 @@ Use a throwaway Marfa, never one that holds data you keep. Each test connects, a
 
 The Marfa must be reachable over `https` from this computer, and its owner must sign in with a password.
 
-- `MARFA_E2E_ADMIN_KEY=<key>`, a key with `grants.manage`, also checks that Marfa lists one Marfa for Chrome after Sign In Again is closed and signed in again. Start with no Marfa for Chrome approved (`marfa apps list`). In `popup.ts`, a key that can also purge items checks a page deleted elsewhere. `flows.ts` and `frames.ts` need a key that can also register types and purge items.
+- `MARFA_E2E_ADMIN_KEY=<key>`, a key with `grants.manage`, also checks that Marfa lists the client's approval once after Sign In Again is closed and signed in again, so other apps and other runs on the same Marfa don't matter. In `popup.ts`, a key that can also purge items checks a page deleted elsewhere. `flows.ts` and `frames.ts` need a key that can also register types and purge items.
 - `MARFA_E2E_SCREENSHOTS=<folder>` saves screenshots of the Connect, Connected, Sign In Again and Settings pages there, from `popup.ts` the popup's states, light and dark, from `menu.ts` the pill, from `highlight.ts` the popup with its highlights, and from `on-page.ts` the bar, Saved and the card on a light and a dark page, each named after the design's frames.
 - `MARFA_E2E_HEADED=1` shows the browser.
 

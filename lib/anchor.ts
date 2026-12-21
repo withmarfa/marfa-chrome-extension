@@ -39,6 +39,14 @@ export type Anchor = Pick<Quote, 'exact' | 'prefix' | 'suffix'> & { start?: numb
 const CONTEXT = 32;
 /** Below this score a match is too poor to paint, and the highlight is not found. */
 const LEAST_SCORE = 0.5;
+/** The most errors a match may have: about one in eight characters of the quote. */
+const ERRORS_PER_CHARACTER = 1 / 8;
+/** How alike the words beside a match must be to the stored context for it to agree. */
+const AGREEING_CONTEXT = 0.75;
+/** A quote at least this long is distinct enough to stand on its own; a shorter one is likely to be common. */
+const DISTINCT_QUOTE = CONTEXT;
+/** How far from its position hint a match still counts as at its place. */
+const NEAR = 4 * CONTEXT;
 
 interface Segment {
   node: Node;
@@ -78,22 +86,32 @@ function similarity(text: string, expected: string): number {
   return best === undefined ? 0 : 1 - best.errors / expected.length;
 }
 
-/** The best place for the quote in `text`, scored as Hypothesis scores it, or `null` below `LEAST_SCORE`. */
+/**
+ * The best place for the quote in `text`, scored as Hypothesis scores it, or `null`. A match must be close to the quote
+ * itself; an inexact one needs the words beside it to agree; and a short exact quote, which is likely to be common,
+ * needs them to agree too unless it is still near its place.
+ */
 function matchQuote(text: string, anchor: Anchor): { start: number; end: number } | null {
   const { exact, prefix, suffix, start: hint } = anchor;
   if (exact.length === 0) return null;
-  const matches = search(text, exact, Math.min(256, exact.length / 2));
+  const maxErrors = Math.min(256, Math.round(exact.length * ERRORS_PER_CHARACTER));
+  const matches = search(text, exact, maxErrors);
   let best: { start: number; end: number; score: number } | null = null;
   for (const match of matches) {
     const quoteScore = 1 - match.errors / exact.length;
     const prefixScore = prefix
       ? similarity(text.slice(Math.max(0, match.start - prefix.length), match.start), prefix)
-      : 1;
+      : null;
     const suffixScore = suffix
       ? similarity(text.slice(match.end, match.end + suffix.length), suffix)
-      : 1;
+      : null;
+    const context = [prefixScore, suffixScore].filter((score) => score !== null);
+    const agrees = context.length === 0 || Math.max(...context) >= AGREEING_CONTEXT;
+    const near = hint !== undefined && Math.abs(match.start - hint) <= NEAR;
+    if (!agrees && (match.errors > 0 || (exact.length < DISTINCT_QUOTE && !near))) continue;
     const posScore = hint === undefined ? 1 : 1 - Math.abs(match.start - hint) / text.length;
-    const score = (50 * quoteScore + 20 * prefixScore + 20 * suffixScore + 2 * posScore) / 92;
+    const score =
+      (50 * quoteScore + 20 * (prefixScore ?? 1) + 20 * (suffixScore ?? 1) + 2 * posScore) / 92;
     if (best === null || score > best.score) best = { start: match.start, end: match.end, score };
   }
   return best !== null && best.score >= LEAST_SCORE ? { start: best.start, end: best.end } : null;

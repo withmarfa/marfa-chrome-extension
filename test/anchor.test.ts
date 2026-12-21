@@ -194,6 +194,66 @@ describe('anchoring a quote', () => {
     expect(PageText.of(page('<p></p>').body).find(quote)).toBeNull();
   });
 
+  it('answers not found for a short quote whose paragraph was removed, never a near spelling', () => {
+    const original =
+      '<p>Keep the soil moist and water it weekly in the warm months.</p><p>The new owner keeps a garden.</p>';
+    const doc = page(original);
+    const quote = described(doc, select(doc, 'water'));
+    expect(placed(page('<p>The new owner keeps a garden.</p>'), quote)).toBeNull();
+    expect(
+      placed(page('<p>Keep it moist, and later the new owner keeps a garden.</p>'), quote),
+    ).toBeNull();
+  });
+
+  it('answers not found for a short, common quote found far away in unrelated words', () => {
+    const filler = '<p>Some other paragraph about the weather and nothing more.</p>'.repeat(40);
+    const doc = page(
+      `<p>Once the sale closes, the owner pays the agent within a month.</p>${filler}`,
+    );
+    const quote = described(doc, select(doc, 'the owner'));
+    const removed = `${filler}<p>Call the owner when the boiler stops working.</p>`;
+    expect(placed(page(removed), quote)).toBeNull();
+  });
+
+  it('finds a short quote far away when its words around it still agree', () => {
+    const doc = page('<p>Once the sale closes, the owner pays the agent within a month.</p>');
+    const quote = described(doc, select(doc, 'the owner'));
+    const moved = page(
+      `${'<p>A new paragraph about the weather.</p>'.repeat(40)}<p>Once the sale closes, the owner pays the agent within a month.</p>`,
+    );
+    expect(placed(moved, quote)).toBe('the owner');
+  });
+
+  it('finds a short quote at its place when the words around it changed', () => {
+    const doc = page('<p>Once the sale closes, the owner pays the agent within a month.</p>');
+    const quote = described(doc, select(doc, 'the owner'));
+    expect(placed(page('<p>When everything is signed, the owner sends a cheque.</p>'), quote)).toBe(
+      'the owner',
+    );
+  });
+
+  it('answers not found for a quote with more than about one error in eight characters', () => {
+    const doc = page('<p>Gardening notes. Water the fig every ten days in summer. In winter.</p>');
+    const quote = described(doc, select(doc, 'Water the fig every ten days in summer.'));
+    const rewritten = page(
+      '<p>Gardening notes. Water your old fig tree each ten days in summer. In winter.</p>',
+    );
+    expect(placed(rewritten, quote)).toBeNull();
+  });
+
+  it('needs the words around an inexact quote to agree', () => {
+    const doc = page('<p>Gardening notes. Water the fig every ten days in summer. In winter.</p>');
+    const quote = described(doc, select(doc, 'Water the fig every ten days in summer.'));
+    const oneSideKept = page(
+      '<p>My gardening notes! Water the fig every ten day in summer. Something else now.</p>',
+    );
+    expect(placed(oneSideKept, quote)).toBe('Water the fig every ten day in summer.');
+    const elsewhere = page(
+      '<p>Unrelated words go here first. Water the fig every ten day in summer! More unrelated text.</p>',
+    );
+    expect(placed(elsewhere, quote)).toBeNull();
+  });
+
   it('finds a very long passage on a long article', () => {
     const paragraphs = Array.from(
       { length: 2_000 },

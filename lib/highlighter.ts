@@ -32,6 +32,8 @@ const MOST_SETTLE_MS = 1_000;
 /** How long the page's highlights stay fresh while the tab is hidden. */
 const FRESH_MS = 30_000;
 const NOTE_MS = 600;
+/** How long after a move in place a new canonical link has the page read again. */
+const READ_AGAIN_MS = 10_000;
 
 /** What the bar or the card says when a write fails, and whether trying again could help. */
 export function wordsForFailure(error: unknown): { words: string; retry: boolean } {
@@ -110,8 +112,9 @@ export class Highlighter {
   private selectionAt: Range | null = null;
   /** The selection as the owner's last press began, until the bar reads it: the bar offers only one the press made. */
   private pressedFrom: Ends | undefined;
-  /** After a move in place, the page is read once more when its changes first settle. */
-  private readAgain = false;
+  /** Until then after a move in place, a canonical link unlike the one last read has the page read again. */
+  private readAgainUntil = 0;
+  private readAs: string | null = null;
   private readonly writes = new Map<string, Promise<void>>();
   /** Highlights added here, with the first load that lists them: one sent before Marfa answered may not. */
   private readonly added = new Map<string, number>();
@@ -137,12 +140,12 @@ export class Highlighter {
   }
 
   /**
-   * The tab's address changed: a page that navigates in place gets its own highlights. Its title and metadata,
-   * which find the saved page, may change only as it renders the new page, so it is read again once that settles.
+   * The tab's address changed: a page that navigates in place gets its own highlights. Its canonical link, which
+   * finds the saved page with the address, may change only as it renders the new page, so it is read again then.
    */
   navigated(): void {
     if (this.pageAddress() === this.address) return;
-    this.readAgain = true;
+    this.readAgainUntil = this.deps.now() + READ_AGAIN_MS;
     this.reset();
     void this.whenShown(() => this.load());
   }
@@ -154,7 +157,7 @@ export class Highlighter {
 
   /** Takes everything the highlighter put on the page off it, and stops listening. */
   stop(): void {
-    this.readAgain = false;
+    this.readAgainUntil = 0;
     if (this.frame !== null) cancelAnimationFrame(this.frame);
     if (this.settle !== null) clearTimeout(this.settle.timer);
     this.reset();
@@ -173,6 +176,14 @@ export class Highlighter {
     if (!settings.highlights.showOnPages) this.ui.closeCard();
     this.afterPaint();
     if (first) await this.whenShown(() => this.load());
+  }
+
+  private canonical(): string | null {
+    return this.deps.doc.querySelector('link[rel~="canonical" i]')?.getAttribute('href') ?? null;
+  }
+
+  private readingAgain(): boolean {
+    return this.deps.now() < this.readAgainUntil;
   }
 
   private pageAddress(): string {
@@ -196,6 +207,7 @@ export class Highlighter {
     }
     const generation = ++this.generation;
     const address = this.pageAddress();
+    this.readAs = this.canonical();
     let answer: Answers['page-highlights'];
     try {
       answer = await this.deps.ask({ kind: 'page-highlights' });
@@ -243,7 +255,7 @@ export class Highlighter {
     const showing = this.settings?.highlights.showOnPages === true;
     if (showing && this.painter.paintedCount > 0) this.style();
     else this.unstyle();
-    const watching = (showing && this.painter.highlights.length > 0) || this.readAgain;
+    const watching = (showing && this.painter.highlights.length > 0) || this.readingAgain();
     if (watching && this.observer === null) {
       this.observer = new MutationObserver((records) => {
         this.changed(records);
@@ -252,6 +264,7 @@ export class Highlighter {
         childList: true,
         subtree: true,
         characterData: true,
+        attributeFilter: ['href'],
       });
     } else if (!watching && this.observer !== null) {
       this.observer.disconnect();
@@ -281,9 +294,11 @@ export class Highlighter {
     }
     const host = this.deps.doc.documentElement;
     const own = (node: Node) => node.parentNode === host && node.nodeName === 'MARFA-FOR-CHROME';
-    const theirs = records.some(
-      (record) =>
-        record.type !== 'childList' || ![...record.addedNodes, ...record.removedNodes].every(own),
+    const theirs = records.some((record) =>
+      record.type === 'attributes'
+        ? this.readingAgain()
+        : record.type === 'characterData' ||
+          ![...record.addedNodes, ...record.removedNodes].every(own),
     );
     if (!theirs) return;
     const now = this.deps.now();
@@ -305,10 +320,8 @@ export class Highlighter {
 
   private settled(): void {
     this.settle = null;
-    if (this.readAgain) {
-      this.readAgain = false;
+    if (this.readingAgain() && this.canonical() !== this.readAs)
       void this.whenShown(() => this.load());
-    }
     const lost = this.painter.lost;
     // A highlight the page changed under is always looked for; one never found, only while the budget lasts.
     if (lost || (this.painter.unpainted > 0 && this.budget.searching)) {

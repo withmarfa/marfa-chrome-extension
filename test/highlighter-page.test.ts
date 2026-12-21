@@ -162,6 +162,7 @@ beforeEach(() => {
   hidden = false;
   made = 0;
   running = [];
+  document.head.innerHTML = '<link rel="canonical" href="/story">';
   document.body.innerHTML = `<p>${WORDS}</p>`;
   history.replaceState(null, '', '/story');
   Object.defineProperty(document, 'visibilityState', {
@@ -279,16 +280,39 @@ describe('moving to another page', () => {
     expect(painted()).toBe(0);
   });
 
-  it('reads the page once more after it settles from moving in place', async () => {
+  it('reads the page again when its canonical link changes as it renders, after other changes', async () => {
+    const { highlighter: page } = await started();
+    history.pushState(null, '', '/elsewhere');
+    page.navigated();
+    await answer('page-highlights', { saved: true, highlights: [highlight('h1', PAPERWORK)] });
+    document.body.append(Object.assign(document.createElement('p'), { textContent: 'A pill' }));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(sent('page-highlights')).toHaveLength(0);
+    document.body.innerHTML = `<p>${WORDS}</p>`;
+    document.querySelector('link')?.setAttribute('href', '/elsewhere');
+    await vi.advanceTimersByTimeAsync(300);
+    await answer('page-highlights', { saved: true, highlights: [highlight('h2', 'the trains')] });
+    expect(painted()).toBe(1);
+  });
+
+  it('reads the page again when only its canonical link changes', async () => {
     const { highlighter: page } = await started();
     history.pushState(null, '', '/elsewhere');
     page.navigated();
     await answer('page-highlights', { saved: false });
-    document.body.append(Object.assign(document.createElement('p'), { textContent: 'New' }));
+    document.querySelector('link')?.setAttribute('href', '/elsewhere');
     await vi.advanceTimersByTimeAsync(300);
-    await answer('page-highlights', { saved: true, highlights: [highlight('h1', PAPERWORK)] });
-    expect(painted()).toBe(1);
-    document.body.append(Object.assign(document.createElement('p'), { textContent: 'More' }));
+    expect(sent('page-highlights')).toHaveLength(1);
+  });
+
+  it('stops watching the canonical link a while after moving', async () => {
+    const { highlighter: page } = await started();
+    history.pushState(null, '', '/elsewhere');
+    page.navigated();
+    await answer('page-highlights', { saved: false });
+    await vi.advanceTimersByTimeAsync(11_000);
+    document.querySelector('link')?.setAttribute('href', '/elsewhere');
+    document.body.append(Object.assign(document.createElement('p'), { textContent: 'Late' }));
     await vi.advanceTimersByTimeAsync(300);
     expect(sent('page-highlights')).toHaveLength(0);
   });

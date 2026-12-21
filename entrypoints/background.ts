@@ -1,7 +1,7 @@
 import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import { originPattern } from '../lib/address';
-import { Drafts } from '../lib/draft';
+import { Drafts, pageOf } from '../lib/draft';
 import { iconPath, TabIcons } from '../lib/icon';
 import { MOST_IMAGE_BYTES } from '../lib/image';
 import { keptAlive } from '../lib/keep-alive';
@@ -17,8 +17,9 @@ import {
   HIGHLIGHTER_SCRIPT,
   Registration,
   wantsOnPages,
+  WEB_PAGES,
 } from '../lib/registration';
-import { listener } from '../lib/router';
+import { listener, type FromTab } from '../lib/router';
 import { Session } from '../lib/session';
 import { loadOnPage, loadSettings, ON_PAGE_KEYS } from '../lib/settings';
 import { unknownTypesIn } from '../lib/types-used';
@@ -72,7 +73,7 @@ export default defineBackground(() => {
         {
           id: HIGHLIGHTER_ID,
           js: [HIGHLIGHTER_SCRIPT],
-          matches: ['*://*/*'],
+          matches: WEB_PAGES,
           runAt: 'document_idle',
           allFrames: false,
           persistAcrossSessions: true,
@@ -80,7 +81,7 @@ export default defineBackground(() => {
       ]),
     unregister: () => browser.scripting.unregisterContentScripts({ ids: [HIGHLIGHTER_ID] }),
     injectOpen: async () => {
-      const tabs = await browser.tabs.query({ url: ['*://*/*'] });
+      const tabs = await browser.tabs.query({ url: WEB_PAGES });
       await Promise.all(
         tabs.map(async (tab) => {
           if (tab.id !== undefined && canReadPage(tab.url)) {
@@ -124,6 +125,18 @@ export default defineBackground(() => {
     }
   };
 
+  const paintSamePage = async (from: FromTab) => {
+    const page = pageOf(from.url);
+    const tabs = await browser.tabs.query({ url: WEB_PAGES }).catch(() => []);
+    await Promise.all(
+      tabs.map(async (tab) => {
+        if (tab.id === undefined || tab.id === from.tabId || tab.url === undefined) return;
+        if (pageOf(tab.url) !== page) return;
+        await tell(tab.id, { kind: 'marfa-for-chrome.refresh' }).catch(() => undefined);
+      }),
+    );
+  };
+
   browser.tabs.onUpdated.addListener((tabId, change, tab) => {
     if (change.url !== undefined) {
       void drafts.navigated(tabId, change.url);
@@ -152,6 +165,7 @@ export default defineBackground(() => {
     written: new WrittenText(browser.storage.local),
     showIcon: (tabId, address, state) => icons.show(tabId, address, state),
     paint,
+    paintSamePage,
     image: (tabId) => ({
       fetch: async (address) =>
         fetchPageResource(address, (await browser.tabs.get(tabId)).url ?? ''),

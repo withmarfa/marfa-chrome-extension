@@ -2,6 +2,8 @@ import type { HighlightOptions } from './settings';
 
 /** The script WXT builds from `entrypoints/page-highlighter.ts`. */
 export const HIGHLIGHTER_SCRIPT = '/page-highlighter.js';
+/** Every web page: `*` as a scheme is `http` and `https` alone. */
+export const WEB_PAGES = ['*://*/*'];
 export const HIGHLIGHTER_ID = 'highlighter';
 
 /** What decides whether the highlighter runs on pages. */

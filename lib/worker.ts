@@ -66,6 +66,8 @@ export interface WorkerDeps {
   readPage: (tabId: number, parts?: ReadParts) => Promise<PageRead>;
   /** Has the highlighter in the tab read the page's highlights again, running it there first if it isn't. */
   paint: (tabId: number) => Promise<void>;
+  /** Has the highlighter in each other tab on the same page read its highlights again. */
+  paintSamePage: (tab: FromTab) => Promise<void>;
   /** Sets the tab's toolbar icon and remembers it for the address. */
   showIcon: (tabId: number, address: string, state: IconState) => Promise<void>;
   /** The ways to get an image's bytes from the tab it is in. */
@@ -353,18 +355,33 @@ export function answerer(session: WorkerSession, deps: WorkerDeps): Answer {
           selected.quote.end === made.quote.end &&
           selected.quote.exact === made.quote.exact;
         const text = same ? selected.text : made.text;
-        return addHighlight(marfa, at.page, { ...made, text }, pageValues(at.values), context);
+        const added = await addHighlight(
+          marfa,
+          at.page,
+          { ...made, text },
+          pageValues(at.values),
+          context,
+        );
+        if (tab !== undefined) void deps.paintSamePage(tab);
+        return added;
       }
       case 'change-highlight': {
         const change = readHighlightChange(request.change);
         if (change === null) throw new NotThisPageError();
         const { marfa, held } = await ownHighlight(tab, request.id);
         const ready = Promise.resolve(marfa);
-        return editor.edit(ready, { id: request.id, ...held, change }, editContext(ready));
+        const edited = await editor.edit(
+          ready,
+          { id: request.id, ...held, change },
+          editContext(ready),
+        );
+        if (tab !== undefined) void deps.paintSamePage(tab);
+        return edited;
       }
       case 'delete-highlight': {
         const { marfa } = await ownHighlight(tab, request.id);
         await editor.inTurn(request.id, () => deleteHighlight(marfa, request.id));
+        if (tab !== undefined) void deps.paintSamePage(tab);
         return null;
       }
     }

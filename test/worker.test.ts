@@ -12,6 +12,7 @@ const deps = {
   readPage: vi.fn(),
   showIcon: vi.fn(),
   paint: vi.fn(() => Promise.resolve()),
+  paintSamePage: vi.fn(() => Promise.resolve()),
   image: vi.fn(),
   written: new WrittenText(new MemoryArea()),
   ...lookupMemory(),
@@ -595,7 +596,11 @@ describe('what a content script may ask', () => {
     };
   }
 
-  function onPage({ saved = true, address = STORY.address } = {}) {
+  function onPage({
+    saved = true,
+    address = STORY.address,
+    more = {},
+  }: { saved?: boolean; address?: string; more?: Partial<WorkerDeps> } = {}) {
     const store = itemStore();
     store.put({ id: ID, type: 'core.bookmark', properties: { url: STORY.address } });
     store.put({ id: OTHER, type: 'core.bookmark', properties: { url: 'https://other.example/' } });
@@ -607,7 +612,7 @@ describe('what a content script may ask', () => {
     const readPage = vi.fn(() =>
       Promise.resolve({ readable: true as const, page: { ...PAGE, address } }),
     );
-    const worker = connected(store.handler, found, { readPage });
+    const worker = connected(store.handler, found, { readPage, ...more });
     const writes = () =>
       worker.sent.filter(
         (request) => request.method !== 'GET' && !request.url.endsWith('/items/addresses'),
@@ -701,6 +706,22 @@ describe('what a content script may ask', () => {
     expect(store.items.get(ours.id)?.properties.color).toBe('pink');
     expect(await ask({ kind: 'delete-highlight', id: ours.id }, TAB)).toBeNull();
     expect(store.items.get(ours.id)?.state).toBe('trashed');
+  });
+
+  it('has the page’s other tabs paint again after each highlight it writes, not after a refusal', async () => {
+    const paintSamePage = vi.fn(() => Promise.resolve());
+    const { ask, ours, theirs } = onPage({ more: { paintSamePage } });
+    const made = { id: '019b2f00-0000-7000-8000-000000000066', quote, text: 'A story' };
+    await ask({ kind: 'add-highlight', highlight: made }, TAB);
+    await ask(
+      { kind: 'change-highlight', id: ours.id, change: { field: 'note', note: 'Why' } },
+      TAB,
+    );
+    await ask({ kind: 'delete-highlight', id: ours.id }, TAB);
+    expect(paintSamePage.mock.calls).toEqual([[TAB], [TAB], [TAB]]);
+    paintSamePage.mockClear();
+    await expect(ask({ kind: 'delete-highlight', id: theirs.id }, TAB)).rejects.toThrow();
+    expect(paintSamePage).not.toHaveBeenCalled();
   });
 
   it('refuses what is not a highlight’s change, before asking Marfa anything', async () => {

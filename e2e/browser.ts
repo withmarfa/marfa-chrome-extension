@@ -82,6 +82,24 @@ export async function launch(profile: string, extension: string): Promise<Browse
   });
 }
 
+// A copy granted `hosts` at install and then asking for them only as optional, so they stay active as a grant
+// at run time would. Chrome counts them as never granted at run time, though, so asking again for one that was
+// removed would show a prompt, which a test can't answer.
+export async function grantedThenOptional(folder: string, hosts: string[]): Promise<BrowserContext> {
+  const extension = await extensionCopy(join(folder, 'extension'), hosts);
+  const profile = join(folder, 'profile');
+  const installing = await launch(profile, extension);
+  await workerOf(installing);
+  await installing.close();
+  const manifestPath = join(extension, 'manifest.json');
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as Record<string, unknown>;
+  delete manifest.host_permissions;
+  await writeFile(manifestPath, JSON.stringify(manifest));
+  const context = await launch(profile, extension);
+  await workerOf(context);
+  return context;
+}
+
 export async function workerOf(context: BrowserContext): Promise<Worker> {
   return context.serviceWorkers()[0] ?? context.waitForEvent('serviceworker');
 }

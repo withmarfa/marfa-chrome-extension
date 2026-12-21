@@ -24,7 +24,8 @@
     "test:e2e:save": "node e2e/save.ts",
     "test:e2e:popup": "node e2e/popup.ts",
     "test:e2e:menu": "node e2e/menu.ts",
-    "test:e2e:highlight": "node e2e/highlight.ts"
+    "test:e2e:highlight": "node e2e/highlight.ts",
+    "test:e2e:on-page": "node e2e/on-page.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

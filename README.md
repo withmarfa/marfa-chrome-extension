@@ -6,7 +6,7 @@ Marfa for Chrome is early work. The Marfa docs explain how to [add it to Chrome]
 
 ## What it does
 
-- **Save the page you're on.** Click the Marfa icon in the toolbar, or press ⇧⌘S (Ctrl+Shift+S on Windows and Linux). Add a note, a collection and tags, choose your library or your feed, and click **Save**. Turn on **Article text** to save the article's text with the page. Once the page is saved, the popup saves each change as you make it, lists your highlights, and moves the page to the bin with the trash button.
+- **Save the page you're on.** Click the Marfa icon in the toolbar, or press ⇧⌘S (Ctrl+Shift+S on Windows and Linux). Add a note, a collection and tags, choose your library or your feed, and click **Save**. Turn on **Article text** to save the article's text with the page. If the page is already saved, from another computer for example, **Save** adds your note, tags and choices to it and keeps what it holds. Once the page is saved, the popup saves each change as you make it, lists your highlights, and moves the page to the bin with the trash button.
 - **Save from the context menu.** Right-click and choose **Marfa for Chrome**, then **Save Page**, **Save Link**, **Save Image** or **Highlight**.
 - **Highlight.** On a saved page, select text and choose a color in the bar that appears, or click the note button to highlight in your default color and add a note. Click a highlight to change its color or note, or to delete it. On a page you haven't saved yet, choose **Highlight** in the context menu, or press ⌃⇧H (Ctrl+Shift+H on Windows and Linux), to save the page and the highlight together. Your highlights appear again when you come back to the page.
 - **Choose how each kind is saved.** In Settings, choose the Marfa type, library or feed, collection, tags and field values for pages, articles, highlights, images and links.
@@ -62,7 +62,7 @@ Marfa for Chrome asks to save bookmarks, articles, highlights and images, to rea
 
 ## Choose how items are saved
 
-In Settings, under **Items**, click a kind of item (a page, a highlight, an image, or a link) to choose its type, whether it goes to your library or your feed, its collection and tags, and where each field's value comes from: a value read from the page, a fixed value, a template, or nothing. If the extension can't save a type yet, click **Allow in Marfa**. Settings saves each change as you make it.
+In Settings, under **Items**, click a kind of item (a page, a highlight, an image, or a link) to choose its type, whether it goes to your library or your feed, its collection and tags, and where each field's value comes from: a value read from the page, a fixed value, a template, or nothing. If the extension can't save a type yet, click **Allow in Marfa**. Settings saves each change as you make it. Until you change them, links go to your feed, highlights go wherever their page is, and everything else goes to your library.
 
 Under **Highlights**, choose whether highlights show on pages, whether the bar appears when you select text, and the default color.
 
@@ -88,8 +88,8 @@ Marfa for Chrome sends what you save only to the Marfa you connect it to. It col
 
 In detail:
 
-- **Settings:** each kind's type, tags, fixed values and templates, and the types it has saved pages as, are kept in Chrome's synced storage, which Chrome copies to your other computers through your Google account when Chrome sync is on. They're never kept in Marfa.
-- **Sign-in:** it stays on this computer, in Chrome's storage for the extension, and is never synced.
+- **Settings:** each kind's type, tags, fixed values and templates, and the types it has saved pages as, are kept in Chrome's synced storage, which Chrome copies to your other computers through your Google account when Chrome sync is on. They're never kept in Marfa, and the pages you visit can't read them.
+- **Sign-in:** it stays on this computer, in Chrome's storage for the extension, where the pages you visit can't read it, and is never synced.
 - **Images:** the only requests the extension makes to anywhere but your Marfa are for images the page itself names, such as its preview image or an image you save. It makes them only when you act, without cookies and without telling the site which page you were on, and never to an address it can tell is on your own computer or network, unless the page is on one. If a site redirects one of these requests to an address on your computer or network, the extension keeps nothing from it.
 - **Reading pages:** without access to your sites, it reads a page only when you act on it, such as by clicking its icon. If you allow it access to all sites, it reads each page you open and asks your Marfa whether you saved it, sending the page's address, including its query, to show a check mark on its icon and your highlights on the page.
 - **Highlights:** while a saved page is open, the page itself can see which of its passages you highlighted.

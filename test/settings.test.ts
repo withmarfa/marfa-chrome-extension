@@ -34,7 +34,7 @@ describe('loadSettings', () => {
     expect(settings.kinds.article.type).toBe('core.media.article');
     expect(settings.kinds.highlight).toMatchObject({ type: 'core.highlight', tier: 'page' });
     expect(settings.kinds.image.type).toBe('core.file.image');
-    expect(settings.kinds.link.type).toBe('core.bookmark');
+    expect(settings.kinds.link).toMatchObject({ type: 'core.bookmark', tier: 'feed' });
     expect(settings.articleText).toBe(false);
     expect(settings.highlights).toEqual(DEFAULT_HIGHLIGHTS);
   });

@@ -293,7 +293,7 @@ describe('saveLink and saveImage', () => {
     expect(await marfa.sent[0]?.json()).toEqual({
       id: ID,
       type: 'core.bookmark',
-      tier: 'library',
+      tier: 'feed',
       properties: {
         url: 'https://other.example/a',
         title: 'Read this',

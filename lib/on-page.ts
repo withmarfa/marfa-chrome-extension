@@ -34,15 +34,19 @@ const NAMES: Record<Color, string> = {
 
 /** The design's tokens (`mb-tokens.css`) and frames 14, 16, 17 and 19. */
 const STYLE = `
+:host { all: initial !important; display: block !important; position: fixed !important; left: 0 !important;
+  top: 0 !important; width: 0 !important; height: 0 !important; overflow: visible !important;
+  z-index: 2147483647 !important; pointer-events: none !important; color-scheme: light !important; }
 :host { --raised: #ffffff; --tx: #1d1d1f; --tx2: #66666b; --line: rgba(0,0,0,.09); --line2: rgba(0,0,0,.15);
   --red: #d70015; --green: #1c7c3c; --hover: rgba(0,0,0,.04); --focus: #4fa3f7;
   --shadow-bar: 0 0 0 .5px rgba(0,0,0,.16), 0 8px 28px rgba(0,0,0,.16);
-  --shadow-float: 0 0 0 .5px rgba(0,0,0,.18), 0 16px 40px rgba(0,0,0,.18); color-scheme: light; }
+  --shadow-float: 0 0 0 .5px rgba(0,0,0,.18), 0 16px 40px rgba(0,0,0,.18); }
 @media (prefers-color-scheme: dark) {
+  :host { color-scheme: dark !important; }
   :host { --raised: #2d2e33; --tx: #f2f2f4; --tx2: #a3a3aa; --line: rgba(255,255,255,.1);
     --line2: rgba(255,255,255,.18); --red: #ff4245; --green: #3ecf6e; --hover: rgba(255,255,255,.05);
     --shadow-bar: 0 0 0 .5px rgba(255,255,255,.18), 0 8px 28px rgba(0,0,0,.5);
-    --shadow-float: 0 0 0 .5px rgba(255,255,255,.18), 0 16px 40px rgba(0,0,0,.5); color-scheme: dark; }
+    --shadow-float: 0 0 0 .5px rgba(255,255,255,.18), 0 16px 40px rgba(0,0,0,.5); }
 }
 * { box-sizing: border-box; }
 .bar, .card, .marks > button { pointer-events: auto; }
@@ -172,7 +176,9 @@ const HOST = 'marfa-for-chrome';
 /**
  * Everything the extension draws on a page: the bar, the card and the note marks. They live in a closed shadow root
  * on the root element, outside the body whose text highlights anchor in, so the page's styles never reach them and
- * the page's script can't read them. They follow the system's appearance, not the page's.
+ * the page's script can't read them. The host is a popover in the top layer, above the page's own dialogs and
+ * popovers, and its `:host` rules are `!important`, which outranks even the page's own `!important` and inline
+ * styles. They follow the system's appearance, not the page's.
  */
 export class OnPage {
   private host: HTMLElement | null = null;
@@ -455,23 +461,6 @@ export class OnPage {
   private ensure(): HTMLElement {
     if (this.host === null || this.root === null || this.layer === null) {
       const host = this.doc.createElement(HOST);
-      const set = (properties: Record<string, string>) => {
-        for (const [name, value] of Object.entries(properties)) {
-          host.style.setProperty(name, value, 'important');
-        }
-      };
-      set({
-        all: 'initial',
-        display: 'block',
-        position: 'fixed',
-        left: '0px',
-        top: '0px',
-        width: '0px',
-        height: '0px',
-        overflow: 'visible',
-        'z-index': '2147483647',
-        'pointer-events': 'none',
-      });
       const root = host.attachShadow({ mode: 'closed' });
       const style = this.doc.createElement('style');
       style.textContent = STYLE;
@@ -482,13 +471,25 @@ export class OnPage {
       this.layer = layer;
     }
     // A page that rewrites its root element can take the host out; it goes back on the next use.
-    if (!this.host.isConnected) this.doc.documentElement.append(this.host);
+    if (!this.host.isConnected) {
+      this.doc.documentElement.append(this.host);
+      this.raise(this.host);
+    }
     return this.layer;
+  }
+
+  /** Shows the host last in the top layer, so above what the page put there since. */
+  private raise(host: HTMLElement): void {
+    host.popover = 'manual';
+    host.hidePopover();
+    host.showPopover();
   }
 
   private mount(part: HTMLElement, place: (size: Size) => { left: number; top: number }): void {
     part.style.visibility = 'hidden';
-    this.ensure().append(part);
+    const layer = this.ensure();
+    if (this.host !== null) this.raise(this.host);
+    layer.append(part);
     this.position(part, place);
     part.style.visibility = '';
   }

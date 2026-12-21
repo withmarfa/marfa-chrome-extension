@@ -67,7 +67,8 @@ const PAGES: Record<string, () => string> = {
   '/unsaved': () => `<title>Never saved</title></head><body><p>Nobody saves this page.</p>`,
   '/hostile': () => `<title>A page that fights back</title>
 <style>* { all: unset; } p, span, mark, div { display: block; background: red !important; color: lime !important;
-font: 30px/1.2 monospace !important; } marfa-for-chrome { display: none !important; opacity: 0 !important; }</style>
+font: 30px/1.2 monospace !important; } marfa-for-chrome { display: none !important; opacity: 0 !important; }
+#cover:not(:popover-open) { display: none !important; }</style>
 </head><body><p><span>Some words</span> in a <mark>marked</mark> paragraph that the owner highlights.</p>
 <p>A second paragraph, which the bar highlights in green.</p>
 <input id="field" value="Words in a field"><div id="editable" contenteditable="true">Words being written.</div>
@@ -104,7 +105,8 @@ const site = await listen((request, response) => {
     body = `<title>An app</title></head><body><nav><a id="one" href="/spa/one">One</a>
 <a id="two" href="/spa/two">Two</a></nav><main></main><script>
 const pages = ${JSON.stringify(SPA)};
-const show = () => { document.querySelector('main').replaceChildren(
+const show = () => { document.querySelector('#loading')?.remove();
+  document.querySelector('main').replaceChildren(
   Object.assign(document.createElement('p'), { textContent: pages[location.pathname] }));
   document.querySelector('link[rel=canonical]').href = location.href; };
 document.head.append(Object.assign(document.createElement('link'), { rel: 'canonical' }));
@@ -112,6 +114,7 @@ for (const link of document.querySelectorAll('nav a')) {
   link.addEventListener('click', (event) => {
     event.preventDefault();
     history.pushState(null, '', link.getAttribute('href'));
+    document.body.append(Object.assign(document.createElement('div'), { id: 'loading', textContent: 'Loading' }));
     setTimeout(show, 400);
   });
 }

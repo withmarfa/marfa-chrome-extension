@@ -70,7 +70,7 @@
 - a version conflict and an unreachable Marfa while the card saves, with Try Again;
 - two tabs on one page, where a highlight made in one is painted in the other, and one deleted in one leaves the other and closes its open card;
 - the system dark on a light page and the page dark with the system light, where the bar and the card follow the system;
-- a page whose CSS fights back and shows its own popover in the top layer, a page that renders its text again, a page that adds its text late, and a page that navigates in place and renders the new page late;
+- a page whose CSS fights back and shows its own popover in the top layer, a page that renders its text again, a page that adds its text late, and a page that navigates in place, changing first and rendering the new page late;
 - the Highlights settings reaching an open tab without a reload, Add Note opening the card with highlights not shown, and the registration following the switches and access to all sites, turned off and on again;
 - an unreachable Marfa when the page loads, with nothing drawn;
 - without access to all sites, nothing painted until the toolbar button looks the page up, or ⌃⇧H runs the highlighter;

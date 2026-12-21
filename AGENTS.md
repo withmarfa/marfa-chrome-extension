@@ -53,6 +53,7 @@ Content scripts run inside web pages, so the service worker treats what they sen
 - `build/`: Vite plugins for the build. `defuddle-without-hosts.ts` builds Defuddle without the code that names other hosts (`lib/defuddle-extractors.ts` holds the extractors it keeps); `chrome-utf8.ts` escapes the Unicode noncharacters minifiers write out, since Chrome refuses to inject a file that holds one.
 - `assets/pages.css`: parts of Marfa's own page stylesheet, copied as they are (see its first lines). Prettier leaves it alone.
 - `public/`: copied into the build as it is. `icon/` holds the toolbar and store icons, made from the Marfa mark (flat, Sky), and `icon/saved/` the toolbar icon with its tick, for a saved page.
+- `store/`: the Chrome Web Store listing (`listing.md`) and its screenshots, kept ready and not submitted.
 - `test/`: Vitest tests. `e2e/`: the end-to-end tests against a real Marfa, of connecting, of saving, of the popup, of the context menu, of highlights, of highlights on the page and of the owner's flows from end to end, and the script that draws the design's frames on real pages (`e2e/README.md`). `browser.ts` and `page-parts.ts` hold what they share.
 - `scripts/`: the CI change classifier, the pull request description check and the report of a failure on `main`, each with its test.
 

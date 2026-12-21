@@ -53,9 +53,12 @@ export class TabIcons {
     return this.deps.setIcon(tabId, 'ready').catch(() => undefined);
   }
 
-  /** The tab finished loading or was activated. `address` is known only with access to the page. */
-  visit(tabId: number, address: string | undefined): void {
-    if (address === undefined || !canReadPage(address)) return;
+  /**
+   * The tab finished loading or was activated. Its `url` is known only with access to the page, and an Incognito tab
+   * is never looked up unasked.
+   */
+  visit(tabId: number, { url: address, incognito }: { url?: string; incognito: boolean }): void {
+    if (incognito || address === undefined || !canReadPage(address)) return;
     if (this.shown.get(tabId)?.address === address) return;
     this.cancel(tabId);
     this.looking.set(tabId, address);

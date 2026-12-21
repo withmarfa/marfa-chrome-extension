@@ -48,12 +48,12 @@ export default defineBackground(() => {
   browser.tabs.onUpdated.addListener((tabId, change, tab) => {
     if (change.url !== undefined) void drafts.navigated(tabId, change.url);
     if (change.status === 'loading' || change.url !== undefined) void icons.navigated(tabId);
-    if (change.status === 'complete') icons.visit(tabId, tab.url);
+    if (change.status === 'complete') icons.visit(tabId, tab);
   });
   browser.tabs.onActivated.addListener(({ tabId }) => {
     browser.tabs.get(tabId).then(
       (tab) => {
-        icons.visit(tabId, tab.url);
+        icons.visit(tabId, tab);
       },
       () => undefined,
     );

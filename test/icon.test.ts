@@ -11,6 +11,10 @@ afterEach(() => {
 
 const PAGE = 'https://example.com/story';
 
+function at(url: string | undefined, incognito = false) {
+  return { url, incognito };
+}
+
 function icons(change: Partial<TabIconDeps> = {}) {
   const deps = {
     setIcon: vi.fn<TabIconDeps['setIcon']>(() => Promise.resolve()),
@@ -33,25 +37,33 @@ describe('the toolbar icon', () => {
 
   it('looks a page up once it has stayed loaded a moment, and only once for its address', async () => {
     const { deps, tabs } = icons();
-    tabs.visit(1, PAGE);
-    tabs.visit(1, PAGE);
+    tabs.visit(1, at(PAGE));
+    tabs.visit(1, at(PAGE));
     expect(deps.lookUp).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(100);
     expect(deps.lookUp).toHaveBeenCalledTimes(1);
     expect(deps.setIcon).toHaveBeenCalledWith(1, 'saved');
-    tabs.visit(1, PAGE);
+    tabs.visit(1, at(PAGE));
     await vi.advanceTimersByTimeAsync(100);
     expect(deps.lookUp).toHaveBeenCalledTimes(1);
   });
 
   it('never looks up without access to all sites, or a page it can’t read', async () => {
     const { deps, tabs } = icons({ mayLookUp: vi.fn(() => Promise.resolve(false)) });
-    tabs.visit(1, PAGE);
-    tabs.visit(2, 'chrome://settings');
-    tabs.visit(3, undefined);
+    tabs.visit(1, at(PAGE));
+    tabs.visit(2, at('chrome://settings'));
+    tabs.visit(3, at(undefined));
     await vi.advanceTimersByTimeAsync(100);
     expect(deps.lookUp).not.toHaveBeenCalled();
     expect(deps.setIcon).not.toHaveBeenCalled();
+  });
+
+  it('never looks up a page in an Incognito tab unasked', async () => {
+    const { deps, tabs } = icons();
+    tabs.visit(1, at(PAGE, true));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(deps.mayLookUp).not.toHaveBeenCalled();
+    expect(deps.lookUp).not.toHaveBeenCalled();
   });
 
   it('clears the tick when the tab navigates, and drops an answer for the page it left', async () => {
@@ -62,7 +74,7 @@ describe('the toolbar icon', () => {
     await tabs.show(1, PAGE, 'saved');
     await tabs.navigated(1);
     expect(deps.setIcon).toHaveBeenLastCalledWith(1, 'ready');
-    tabs.visit(1, `${PAGE}/next`);
+    tabs.visit(1, at(`${PAGE}/next`));
     await vi.advanceTimersByTimeAsync(100);
     await tabs.navigated(1);
     answer('saved');
@@ -78,7 +90,7 @@ describe('the toolbar icon', () => {
 
   it('keeps the icon plain when the lookup fails', async () => {
     const { deps, tabs } = icons({ lookUp: vi.fn(() => Promise.reject(new Error('unreachable'))) });
-    tabs.visit(1, PAGE);
+    tabs.visit(1, at(PAGE));
     await vi.advanceTimersByTimeAsync(100);
     expect(deps.setIcon).not.toHaveBeenCalled();
   });

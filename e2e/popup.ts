@@ -10,6 +10,7 @@ import type { BrowserContext, Page, Worker } from 'playwright';
 import type { browser } from 'wxt/browser';
 import type { Answers } from '../lib/messages.ts';
 import {
+  ADMIN_KEY,
   approve,
   check,
   extensionCopy,
@@ -19,6 +20,7 @@ import {
   openPage,
   popup,
   portOf,
+  purge,
   report,
   value,
   workerOf,
@@ -26,7 +28,6 @@ import {
 
 declare const chrome: typeof browser;
 
-const ADMIN_KEY = process.env.MARFA_E2E_ADMIN_KEY ?? null;
 const SHOTS = process.env.MARFA_E2E_SCREENSHOTS ?? null;
 
 // A 16×10 PNG in blue.
@@ -135,18 +136,6 @@ async function setStatus(worker: Worker, status: 'connected' | 'lapsed'): Promis
     const { connection } = await chrome.storage.local.get<{ connection: object }>('connection');
     await chrome.storage.local.set({ connection: { ...connection, status } });
   }, status);
-}
-
-/** Removes an item for good, as another device emptying the Bin would. */
-async function purge(id: string): Promise<void> {
-  const send = (path: string, body?: object) =>
-    fetch(`${MARFA}${path}`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${ADMIN_KEY ?? ''}`, 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-  await send('/items/trash-named', { items: [{ id }] });
-  await send(`/items/${id}/purge`);
 }
 
 /** Asks `read` until `done` holds of its answer, or ten seconds pass, and gives the last answer. */
@@ -498,7 +487,7 @@ try {
   if (ADMIN_KEY === null) {
     console.log('  (a page deleted elsewhere not checked: set MARFA_E2E_ADMIN_KEY to check it)');
   } else {
-    await purge(secondId);
+    await purge([secondId]);
     made.delete(secondId);
     await page.fill('[data-note]', 'Kept after a delete');
     await page.selectOption('[data-tier]', 'feed');

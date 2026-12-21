@@ -26,6 +26,39 @@ function need(name: string): string {
 export const MARFA = new URL(need('MARFA_E2E_URL')).origin;
 export const USERNAME = need('MARFA_E2E_USERNAME');
 const PASSWORD = need('MARFA_E2E_PASSWORD');
+export const ADMIN_KEY = process.env.MARFA_E2E_ADMIN_KEY ?? null;
+
+/** A request to Marfa with `MARFA_E2E_ADMIN_KEY`. */
+export function admin(path: string, init: RequestInit = {}): Promise<Response> {
+  if (ADMIN_KEY === null) throw new Error('Set MARFA_E2E_ADMIN_KEY (e2e/README.md).');
+  return fetch(`${MARFA}${path}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${ADMIN_KEY}`, 'Content-Type': 'application/json' },
+  });
+}
+
+/** Removes items for good, as another device emptying the Bin would. */
+export async function purge(ids: string[]): Promise<void> {
+  for (const id of ids) {
+    await admin(`/items/${id}`, { method: 'DELETE' });
+    await admin(`/items/${id}/purge`, { method: 'POST' });
+  }
+}
+
+/** Frame 23's Reading: an owner type with a URL field, which the extension can't write until the owner allows it. */
+export async function registerReading(): Promise<boolean> {
+  if ((await admin('/types/user.reading')).ok) return true;
+  const response = await admin('/types', {
+    method: 'POST',
+    body: JSON.stringify({
+      id: 'user.reading',
+      label: 'Reading',
+      description: 'Something to read later.',
+      fields: { url: { type: 'url' }, title: { type: 'string' }, shelf: { type: 'string' } },
+    }),
+  });
+  return response.ok;
+}
 
 let failed = 0;
 export function check(name: string, ok: boolean, detail = ''): void {
@@ -66,7 +99,11 @@ export async function extensionCopy(
   return folder;
 }
 
-export async function launch(profile: string, extension: string): Promise<BrowserContext> {
+export async function launch(
+  profile: string,
+  extension: string,
+  args: string[] = [],
+): Promise<BrowserContext> {
   return chromium.launchPersistentContext(profile, {
     channel: 'chromium',
     headless: process.env.MARFA_E2E_HEADED !== '1',
@@ -78,6 +115,7 @@ export async function launch(profile: string, extension: string): Promise<Browse
       `--load-extension=${extension}`,
       '--use-mock-keychain',
       '--password-store=basic',
+      ...args,
     ],
   });
 }
@@ -88,17 +126,18 @@ export async function launch(profile: string, extension: string): Promise<Browse
 export async function grantedThenOptional(
   folder: string,
   hosts: string[],
+  args: string[] = [],
 ): Promise<BrowserContext> {
   const extension = await extensionCopy(join(folder, 'extension'), hosts);
   const profile = join(folder, 'profile');
-  const installing = await launch(profile, extension);
+  const installing = await launch(profile, extension, args);
   await workerOf(installing);
   await installing.close();
   const manifestPath = join(extension, 'manifest.json');
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as Record<string, unknown>;
   delete manifest.host_permissions;
   await writeFile(manifestPath, JSON.stringify(manifest));
-  const context = await launch(profile, extension);
+  const context = await launch(profile, extension, args);
   await workerOf(context);
   return context;
 }

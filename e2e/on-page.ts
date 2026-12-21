@@ -70,7 +70,12 @@ const PAGES: Record<string, () => string> = {
 font: 30px/1.2 monospace !important; } marfa-for-chrome { display: none !important; opacity: 0 !important; }</style>
 </head><body><p><span>Some words</span> in a <mark>marked</mark> paragraph that the owner highlights.</p>
 <p>A second paragraph, which the bar highlights in green.</p>
-<input id="field" value="Words in a field"><div id="editable" contenteditable="true">Words being written.</div>`,
+<input id="field" value="Words in a field"><div id="editable" contenteditable="true">Words being written.</div>
+<div id="cover" popover="manual" style="position: fixed !important; inset: 0 !important; width: 100vw !important;
+height: 100vh !important; margin: 0 !important; background: rgba(255, 0, 0, 0.2) !important;
+pointer-events: auto !important;"></div><script>
+addEventListener('mouseup', () => { if (window.coverOnRelease) document.getElementById('cover').showPopover(); });
+</script>`,
   '/react': () => `<title>Rendered again and again</title></head><body><div id="app"></div><script>
 const words = ['The page draws itself again and again.', 'Each time, every node is new.'];
 window.rerender = () => {
@@ -100,12 +105,14 @@ const site = await listen((request, response) => {
 <a id="two" href="/spa/two">Two</a></nav><main></main><script>
 const pages = ${JSON.stringify(SPA)};
 const show = () => { document.querySelector('main').replaceChildren(
-  Object.assign(document.createElement('p'), { textContent: pages[location.pathname] })); };
+  Object.assign(document.createElement('p'), { textContent: pages[location.pathname] }));
+  document.querySelector('link[rel=canonical]').href = location.href; };
+document.head.append(Object.assign(document.createElement('link'), { rel: 'canonical' }));
 for (const link of document.querySelectorAll('nav a')) {
   link.addEventListener('click', (event) => {
     event.preventDefault();
     history.pushState(null, '', link.getAttribute('href'));
-    show();
+    setTimeout(show, 400);
   });
 }
 show();
@@ -183,6 +190,13 @@ async function select(page: Page, words: string): Promise<void> {
     getSelection().removeAllRanges();
     getSelection().addRange(range);
   })()`);
+}
+
+/** Selects `words` by script, then as the owner does by keys: the end moved on a character and back. */
+async function selectByKeys(page: Page, words: string): Promise<void> {
+  await select(page, words);
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowLeft');
 }
 
 /** Selects as the owner does: a press, a drag and a release. */
@@ -531,10 +545,13 @@ try {
       (yes) => yes,
     ),
   );
-  await select(unsaved.page, 'Nobody saves this page.');
-  await unsaved.page.keyboard.press('Shift');
+  await selectByKeys(unsaved.page, 'Nobody saves this page.');
   await pause(800);
   check('no bar on a page that isn’t saved', (await partOf(unsaved.page, BAR)) === null);
+  check(
+    'and no paint rules on a page with nothing painted',
+    (await unsaved.page.evaluate(() => document.adoptedStyleSheets.length)) === 0,
+  );
 
   // ⌃⇧H saves the article and paints its highlight.
   const article = await tabOf(context, worker, '/article');
@@ -548,8 +565,7 @@ try {
   );
 
   // The bar: frame 14, then Saved: frame 16.
-  await select(article.page, BORDERS);
-  await article.page.keyboard.press('Shift');
+  await selectByKeys(article.page, BORDERS);
   const bar = await waitPart(article.page, BAR);
   const [bordersLine] = await rectsOf(article.page, BORDERS);
   const barParts = await partsOf(article.page);
@@ -587,14 +603,35 @@ try {
     JSON.stringify(found),
   );
 
-  // Escape and a collapsed selection hide the bar.
+  check(
+    'the paint rules and the highlight registry name only colors',
+    await article.page.evaluate(
+      () =>
+        document.adoptedStyleSheets.some((sheet) =>
+          Array.from(sheet.cssRules).some((rule) =>
+            rule.cssText.startsWith('::highlight(marfa-for-chrome-'),
+          ),
+        ) &&
+        [...CSS.highlights.keys()].every((name) =>
+          /^marfa-for-chrome-(yellow|blue|green|pink|orange|purple)$/.test(name),
+        ),
+    ),
+    JSON.stringify(await article.page.evaluate(() => [...CSS.highlights.keys()])),
+  );
+
+  // A selection the page's script makes gets no bar, even at the owner's next key.
   await select(article.page, STOCK);
   await article.page.keyboard.press('Shift');
+  await pause(800);
+  check('no bar for a selection the page made', (await partOf(article.page, BAR)) === null);
+  await article.page.evaluate(() => getSelection()?.removeAllRanges());
+
+  // Escape and a collapsed selection hide the bar.
+  await selectByKeys(article.page, STOCK);
   await waitPart(article.page, BAR);
   await article.page.keyboard.press('Escape');
   check('Escape hides the bar', await gone(article.page, BAR));
-  await select(article.page, STOCK);
-  await article.page.keyboard.press('Shift');
+  await selectByKeys(article.page, STOCK);
   await waitPart(article.page, BAR);
   await article.page.evaluate(() => getSelection()?.removeAllRanges());
   check('a selection that goes hides the bar', await gone(article.page, BAR));
@@ -689,8 +726,7 @@ try {
   await article.page.keyboard.press('Escape');
 
   // A selection over an existing highlight.
-  await select(article.page, CHEAP);
-  await article.page.keyboard.press('Shift');
+  await selectByKeys(article.page, CHEAP);
   await waitPart(article.page, BAR);
   await press(article.page, inBar('Purple'));
   await waitPart(article.page, SAVED);
@@ -833,8 +869,7 @@ try {
     (all) => painted(all, 'orange', RESTED),
   );
   await article.page.bringToFront();
-  await select(article.page, STOCK);
-  await article.page.keyboard.press('Shift');
+  await selectByKeys(article.page, STOCK);
   await press(article.page, inBar('Orange'));
   await waitPart(article.page, SAVED);
   check(
@@ -890,8 +925,7 @@ try {
   await shoot(dark.page, 'card-system-light-page-dark');
   await dark.page.keyboard.press('Escape');
   await dark.page.emulateMedia({ colorScheme: 'dark' });
-  await select(dark.page, BORDERS);
-  await dark.page.keyboard.press('Shift');
+  await selectByKeys(dark.page, BORDERS);
   await waitPart(dark.page, BAR);
   check(
     'with both dark, the bar is dark',
@@ -917,9 +951,17 @@ try {
   const hostileSaved = await saveWith(opener, worker, hostile, 'Some words in a marked paragraph');
   if (hostileSaved.id !== null) binned.push({ tab: hostile, id: hostileSaved.id });
   check('a page whose CSS fights back still gets its highlight painted', hostileSaved.painted);
-  await select(hostile.page, 'A second paragraph');
-  await hostile.page.keyboard.press('Shift');
+  await hostile.page.evaluate(() => {
+    (window as unknown as { coverOnRelease: boolean }).coverOnRelease = true;
+  });
+  await drag(hostile.page, 'A second paragraph');
   const hostileBar = await waitPart(hostile.page, BAR);
+  check(
+    'the bar is in the top layer',
+    await hostile.page.evaluate(
+      () => document.querySelector('marfa-for-chrome')?.matches(':popover-open') === true,
+    ),
+  );
   check(
     'and the bar keeps its own look',
     hostileBar?.box != null &&
@@ -928,7 +970,14 @@ try {
     JSON.stringify(hostileBar?.box),
   );
   await press(hostile.page, inBar('Green'));
-  check('and saves', (await waitPart(hostile.page, SAVED)) !== null);
+  check(
+    'and saves, pressed above a popover the page showed in the top layer',
+    (await waitPart(hostile.page, SAVED)) !== null,
+  );
+  await hostile.page.evaluate(() => {
+    (window as unknown as { coverOnRelease: boolean }).coverOnRelease = false;
+    document.querySelector<HTMLElement>('#cover')?.hidePopover();
+  });
   await shoot(hostile.page, 'hostile-page');
   await gone(hostile.page, SAVED, 4_000);
   await clickWords(hostile.page, 'A second paragraph');
@@ -942,8 +991,7 @@ try {
   await pause(600);
   check('no bar for words in a field', (await partOf(hostile.page, BAR)) === null);
   await hostile.page.click('#editable');
-  await select(hostile.page, 'Words being written.');
-  await hostile.page.keyboard.press('Shift');
+  await drag(hostile.page, 'Words being written.');
   await pause(600);
   check('no bar for text being edited', (await partOf(hostile.page, BAR)) === null);
   await hostile.page.close();
@@ -1028,6 +1076,14 @@ try {
     nothingPainted(await until(() => paints(article.page), nothingPainted)) &&
       (await gone(article.page, MARK)),
   );
+  await selectByKeys(article.page, STOCK);
+  await press(article.page, inBar('Add Note'));
+  check(
+    'with highlights not shown, Add Note still opens the card',
+    (await waitPart(article.page, CARD)) !== null,
+  );
+  await press(article.page, labelled('Delete Highlight'));
+  await gone(article.page, CARD);
   await setHighlights(worker, { showOnPages: true });
   check(
     'and turning it on paints them again',
@@ -1042,8 +1098,7 @@ try {
   );
   await setHighlights(worker, { showBarOnSelection: false });
   await pause(300);
-  await select(article.page, STOCK);
-  await article.page.keyboard.press('Shift');
+  await selectByKeys(article.page, STOCK);
   await pause(800);
   check('no bar when Show the bar is off', (await partOf(article.page, BAR)) === null);
   await setHighlights(worker, { showOnPages: false });
@@ -1151,8 +1206,7 @@ try {
     '⌃⇧H on a page not saved runs the highlighter and paints the new highlight',
     freshSaved.painted,
   );
-  await select(fresh.page, 'saves this');
-  await fresh.page.keyboard.press('Shift');
+  await selectByKeys(fresh.page, 'saves this');
   check('and the bar then works on that page', (await waitPart(fresh.page, BAR)) !== null);
   await disconnect(context, binned.splice(0));
 } finally {

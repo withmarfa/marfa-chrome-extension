@@ -677,6 +677,21 @@ describe('the selection the popup’s Save carries', () => {
     expect(highlightsIn(store)).toMatchObject([{ id: DRAFT.highlight }]);
   });
 
+  it('answers the highlight already made at the same quote and place, as after a lost answer', async () => {
+    const store = itemStore();
+    const { ask } = connected(store.handler);
+    await ask({ kind: 'save-page', tabId: 7, page: SELECTED, draft: DRAFT });
+    const again = { ...DRAFT, highlight: '019b2f00-0000-7000-8000-000000000003' };
+    await ask({ kind: 'save-page', tabId: 7, page: SELECTED, draft: again });
+    expect(highlightsIn(store).map((item) => item.id)).toEqual([DRAFT.highlight]);
+    const elsewhere = {
+      ...SELECTED,
+      selection: { quote: { ...quote, start: 40, end: 47 }, text: 'A story' },
+    };
+    await ask({ kind: 'save-page', tabId: 7, page: elsewhere, draft: again });
+    expect(highlightsIn(store).map((item) => item.id)).toEqual([DRAFT.highlight, again.highlight]);
+  });
+
   it('leaves the page saved, and says so, when the highlight can’t be made', async () => {
     const store = itemStore();
     const { ask } = connected(async (request) => {

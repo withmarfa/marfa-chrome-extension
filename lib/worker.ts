@@ -10,6 +10,7 @@ import {
   readHighlightChange,
   readNewHighlight,
   restorePage,
+  sameHighlight,
 } from './highlights';
 import { iconState, type IconState } from './icon';
 import type { ImageDeps } from './image';
@@ -110,11 +111,15 @@ async function kindsOf(
   return kindsView(settings, catalog, collections, scope);
 }
 
-/** The page's selection, saved as a highlight with the draft's ID, while the Highlight kind is on. */
+/**
+ * The page's selection, saved as a highlight with the draft's ID, while the Highlight kind is on. A highlight of the
+ * page at the same quote and place stands for it, so Highlight sent again after a lost answer makes no second one.
+ */
 function selectionSaver(marfa: Marfa, context: SaveContext): AfterSaved {
   return async (page, values, draft) => {
     const { selection } = values;
     if (selection.quote === null || !context.settings.kinds.highlight.enabled) return;
+    if ((await sameHighlight(marfa, page.id, selection.quote)) !== null) return;
     const made = { id: draft.highlight, quote: selection.quote, text: selection.text };
     await addHighlight(marfa, page, made, pageValues(values), context);
   };

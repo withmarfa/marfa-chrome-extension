@@ -58,6 +58,9 @@ interface Segment {
   text: boolean;
 }
 
+/** Elements whose text Marfa counts but the page never shows as text. */
+const UNSEEN = new Set(['script', 'style', 'template', 'noscript', 'textarea']);
+
 function isBreak(node: Node): boolean {
   return node.nodeType === Node.ELEMENT_NODE && (node as Element).localName === 'br';
 }
@@ -125,12 +128,16 @@ export class PageText {
   private constructor(
     private readonly doc: Document,
     readonly text: string,
+    /** `text` with the text the page never shows blanked out, so a quote is never found there. */
+    private readonly shown: string,
     private readonly segments: Segment[],
     private readonly starts: Map<Node, number>,
   ) {}
 
   static of(root: Element): PageText {
     const parts: string[] = [];
+    const shown: string[] = [];
+    let hidden = false;
     const segments: Segment[] = [];
     const starts = new Map<Node, number>();
     let length = 0;
@@ -145,9 +152,16 @@ export class PageText {
       segments.push({ node, start: length, text });
       starts.set(node, length);
       parts.push(data);
+      if (text && UNSEEN.has(node.parentElement?.localName ?? '')) {
+        hidden = true;
+        shown.push('\0'.repeat(data.length));
+      } else {
+        shown.push(data);
+      }
       length += data.length;
     }
-    return new PageText(root.ownerDocument, parts.join(''), segments, starts);
+    const all = parts.join('');
+    return new PageText(root.ownerDocument, all, hidden ? shown.join('') : all, segments, starts);
   }
 
   /** Where a boundary falls in the text: before the first text or `<br>` that follows it. */
@@ -192,10 +206,10 @@ export class PageText {
   /** Where the quote is now: at its position when the text there is the quote, else its best match, else `null`. */
   find(anchor: Anchor): { start: number; end: number } | null {
     const { exact, start } = anchor;
-    if (start !== undefined && this.text.slice(start, start + exact.length) === exact) {
+    if (start !== undefined && this.shown.slice(start, start + exact.length) === exact) {
       return { start, end: start + exact.length };
     }
-    return matchQuote(this.text, anchor);
+    return matchQuote(this.shown, anchor);
   }
 
   /** A range over the text from `start` to `end`, from its first text node to its last, leaving out `<br>`s. */

@@ -135,16 +135,11 @@ describe('Show All', () => {
     expect(shownRows(rows, true)).toHaveLength(rows.length);
   });
 
-  it('puts the locked fields first', () => {
-    const rows = pageRows();
-    const locked = rows.filter((row) => row.locked).map((row) => row.field);
-    expect(locked.length).toBeGreaterThan(0);
-    expect(
-      shownRows([...rows].reverse(), true)
-        .slice(0, locked.length)
-        .map((row) => row.field)
-        .sort(),
-    ).toEqual(locked.sort());
+  it('keeps the type’s order, as the design draws Highlight', () => {
+    const highlight = catalog.get('core.highlight');
+    if (highlight === undefined) throw new Error('no highlight');
+    const rows = fieldRows('highlight', defaultKind('highlight'), highlight);
+    expect(shownRows(rows, false).map((each) => each.field)).toEqual(['text', 'note', 'color']);
   });
 });
 

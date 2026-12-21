@@ -47,11 +47,19 @@ export function typeIsLocked(kind: Kind): boolean {
   return kind === 'highlight';
 }
 
+const DEFAULT_TIERS: Record<Kind, KindSettings['tier']> = {
+  page: 'library',
+  article: 'library',
+  highlight: 'page',
+  image: 'library',
+  link: 'feed',
+};
+
 export function defaultKind(kind: Kind): KindSettings {
   return {
     enabled: true,
     type: DEFAULT_TYPES[kind],
-    tier: kind === 'highlight' ? 'page' : 'library',
+    tier: DEFAULT_TIERS[kind],
     collection: null,
     tags: [],
     fields: {},

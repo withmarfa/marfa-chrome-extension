@@ -63,6 +63,27 @@ function within(value: number, size: number, room: number): number {
   return Math.round(Math.max(EDGE, Math.min(value, room - size - EDGE)));
 }
 
+function lineFrom(boxes: Box[], anchor: Box): Box {
+  const line = boxes.filter((box) => {
+    const overlap =
+      Math.min(box.top + box.height, anchor.top + anchor.height) - Math.max(box.top, anchor.top);
+    return overlap > Math.min(box.height, anchor.height) / 2;
+  });
+  const left = Math.min(...line.map((box) => box.left));
+  const top = Math.min(...line.map((box) => box.top));
+  const right = Math.max(...line.map((box) => box.left + box.width));
+  const bottom = Math.max(...line.map((box) => box.top + box.height));
+  return { left, top, width: right - left, height: bottom - top };
+}
+
+/** A selection's first and last lines, from its client rects, which split a line at each element. */
+export function linesOf(boxes: Box[]): { first: Box; last: Box } | null {
+  const [first] = boxes;
+  const last = boxes[boxes.length - 1];
+  if (first === undefined || last === undefined) return null;
+  return { first: lineFrom(boxes, first), last: lineFrom(boxes, last) };
+}
+
 /** Above the selection's first line and centered on it, or below its last line when there's no room above. */
 export function placeBar(
   first: Box,

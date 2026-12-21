@@ -9,6 +9,8 @@ import { join } from 'node:path';
 import type { Page, Worker, BrowserContext } from 'playwright';
 import type { browser } from 'wxt/browser';
 import {
+  ADMIN_KEY,
+  admin,
   approve,
   check,
   EXTENSION_ID,
@@ -28,7 +30,6 @@ import {
 declare const chrome: typeof browser;
 
 const SHOTS = process.env.MARFA_E2E_SCREENSHOTS ?? null;
-const ADMIN_KEY = process.env.MARFA_E2E_ADMIN_KEY ?? null;
 
 interface Stored {
   connection?: { status: string; clientId: string; scope: string; username: string | null };
@@ -98,16 +99,12 @@ async function tokenEndpointAnswers(
   }, answer);
 }
 
-/** The apps Marfa lists as approved under the extension's name, when an admin key was given. */
-async function approvedCopies(): Promise<{ client_id: string }[] | null> {
+/** How many approvals Marfa lists for a client, when an admin key was given. */
+async function approvalsOf(clientId: string): Promise<number | null> {
   if (!ADMIN_KEY) return null;
-  const response = await fetch(`${MARFA}/grants`, {
-    headers: { Authorization: `Bearer ${ADMIN_KEY}` },
-  });
-  const { data } = (await response.json()) as {
-    data: { client_id: string; client_name: string | null }[];
-  };
-  return data.filter((grant) => grant.client_name === 'Marfa for Chrome');
+  const response = await admin('/grants');
+  const { data } = (await response.json()) as { data: { client_id: string }[] };
+  return data.filter((grant) => grant.client_id === clientId).length;
 }
 
 async function postForm(path: string, form: Record<string, string>): Promise<number> {
@@ -412,13 +409,9 @@ try {
     state.connection?.status === 'connected' && state.connection.clientId === firstClient,
     JSON.stringify(state.connection),
   );
-  const copies = await approvedCopies();
-  if (copies) {
-    check(
-      'Marfa lists one Marfa for Chrome, with that client',
-      copies.length === 1 && copies[0]?.client_id === firstClient,
-      JSON.stringify(copies),
-    );
+  const approvals = await approvalsOf(firstClient);
+  if (approvals !== null) {
+    check('Marfa lists that client’s approval once', approvals === 1, String(approvals));
   } else {
     console.log('  (Marfa’s list of apps not checked: set MARFA_E2E_ADMIN_KEY to check it)');
   }

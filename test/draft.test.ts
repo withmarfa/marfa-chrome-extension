@@ -3,6 +3,7 @@ import { MemoryArea } from './fakes';
 import {
   afterSave,
   Drafts,
+  highlightAgain,
   knownCollection,
   newDraft,
   readyDraft,
@@ -336,5 +337,20 @@ describe('what Save answers', () => {
       changes: [{ field: 'collection', collection: null }],
       make: null,
     });
+  });
+});
+
+describe('saving the highlight again', () => {
+  it('sends Save’s own IDs with what the form shows now', () => {
+    const shown = {
+      note: '  Read twice ',
+      tier: 'library' as const,
+      collection: null,
+      tags: ['trains', 'later'],
+      articleText: false,
+    };
+    const again = highlightAgain(DRAFT, { ...shown, id: 'not this one' } as typeof shown);
+    expect(again).toEqual({ ...DRAFT, ...shown, note: 'Read twice' });
+    expect(again.tags).not.toBe(shown.tags);
   });
 });

@@ -4,6 +4,7 @@ import { find } from '../../lib/dom';
 import {
   afterSave,
   Drafts,
+  highlightAgain,
   knownCollection,
   newDraft,
   readyDraft,
@@ -427,7 +428,7 @@ async function saveHighlightAgain(sent: PageDraft): Promise<void> {
   busy = true;
   renderFoot();
   try {
-    const again = { ...sent, ...fields, note: fields.note.trim() };
+    const again = highlightAgain(sent, fields);
     const saved = await ask({ kind: 'save-page', tabId: tab.id, page: values, draft: again });
     busy = false;
     if (saved.afterSaveFailed === undefined) void loadHighlights(id);

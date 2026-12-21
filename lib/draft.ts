@@ -89,6 +89,17 @@ export function readyDraft(draft: PopupDraft, saved: Fields | null): PopupDraft 
   return saved === null ? draft : nextDraft(saved);
 }
 
+/**
+ * What Try Again sends when Save saved the page but not the highlight: Save's own IDs, which find the page and make
+ * the highlight once, with what the form shows now, so the save changes nothing the owner has changed since.
+ */
+export function highlightAgain(
+  sent: PageDraft,
+  { note, tier, collection, tags, articleText }: Fields,
+): PageDraft {
+  return { ...sent, note: note.trim(), tier, collection, tags: [...tags], articleText };
+}
+
 export type AfterSave =
   /** The save's own item, made by an attempt whose answer was lost, is in the Bin, which Restore brings back. */
   | { kind: 'in-bin'; page: SavedPage; draft: PopupDraft }

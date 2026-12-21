@@ -3,6 +3,7 @@ import { settingsFor, type Change, type Editor } from './edit';
 import { imageBytes, type ImageDeps } from './image';
 import { lookUp, type Found, type LookupMemory } from './lookup';
 import { RefusedError, type Marfa } from './marfa';
+import { draftDefaults, mergeChanges, ownerSet } from './merge';
 import {
   fieldRows,
   mapItem,
@@ -85,10 +86,11 @@ export type PageSaved =
       skipped: string[];
     } & AfterSaveFailed)
   /**
-   * Nothing new was made: the page was saved elsewhere since the popup looked, or this save's own item, made by an
-   * attempt whose answer was lost, is in the Bin (`page.state` is `trashed`), which Restore brings back.
+   * Nothing new was made: the page was saved elsewhere since the popup looked, and `added` when the draft added to
+   * it; or this save's own item, made by an attempt whose answer was lost, is in the Bin (`page.state` is
+   * `trashed`), which Restore brings back.
    */
-  | ({ existing: true; page: SavedPage } & AfterSaveFailed);
+  | ({ existing: true; page: SavedPage; added?: true } & AfterSaveFailed);
 
 function savedItem(item: Item): SavedItem {
   return {
@@ -227,25 +229,68 @@ async function finishLostSave(
   context: SaveContext,
   editor: Editor,
 ): Promise<PageSaved> {
+  const held = await readSaved(marfa, draft.id, context.settings, context.catalog);
+  const now = await applyChanges(
+    marfa,
+    held,
+    differences(held, draft, cleanTags(draft.tags)),
+    page,
+    context,
+    editor,
+  );
+  const after = await afterSave(context, now, page, draft);
+  const kind = now.articleText ? 'article' : 'page';
+  return { existing: false, page: now, kind, skipped: [], ...after };
+}
+
+/** Makes `changes` to the item through the editor, and answers it as Marfa holds it afterwards. */
+async function applyChanges(
+  marfa: Marfa,
+  held: SavedPage,
+  changes: Change[],
+  page: PageValues,
+  context: SaveContext,
+  editor: Editor,
+): Promise<SavedPage> {
+  if (changes.length === 0) return held;
   const { settings, catalog } = context;
-  let held = await readSaved(marfa, draft.id, settings, catalog);
   let { version, type } = held;
-  for (const change of differences(held, draft, cleanTags(draft.tags))) {
+  for (const change of changes) {
     ({ version, type } = await editor.edit(
       marfa,
-      { id: draft.id, version, type, change, page },
+      { id: held.id, version, type, change, page },
       { kinds: settings.kinds, catalog: () => Promise.resolve(catalog), written: context.written },
     ));
   }
-  held = await readSaved(marfa, draft.id, settings, catalog);
-  const after = await afterSave(context, held, page, draft);
-  const kind = held.articleText ? 'article' : 'page';
-  return { existing: false, page: held, kind, skipped: [], ...after };
+  return readSaved(marfa, held.id, settings, catalog);
 }
 
 /**
- * Saves the page from the popup's draft. A page saved elsewhere since the popup looked is answered as it is, not
- * saved again; a page only in the Bin is saved as a new item. When an earlier attempt made the item and its answer
+ * Adds what the owner set in the draft to the page saved elsewhere since the popup looked, as `mergeChanges` says,
+ * so Save loses nothing the owner typed and overwrites nothing they didn't choose.
+ */
+async function addToSaved(
+  marfa: Marfa,
+  page: PageValues,
+  id: string,
+  draft: PageDraft,
+  context: SaveContext,
+  editor: Editor,
+): Promise<PageSaved> {
+  const held = await readSaved(marfa, id, context.settings, context.catalog);
+  const set = ownerSet(
+    { ...draft, tags: cleanTags(draft.tags) },
+    draftDefaults(context.settings.kinds.page),
+  );
+  const changes = mergeChanges(held, set);
+  const now = await applyChanges(marfa, held, changes, page, context, editor);
+  const after = await afterSave(context, now, page, draft);
+  return { existing: true, page: now, ...(changes.length > 0 ? { added: true } : {}), ...after };
+}
+
+/**
+ * Saves the page from the popup's draft. A page saved elsewhere since the popup looked is not saved again: what the
+ * owner set in the draft is added to it. A page only in the Bin is saved as a new item. When an earlier attempt made the item and its answer
  * was lost, this is still that save: the draft is applied to the item and the save finishes.
  */
 export async function savePage(
@@ -258,8 +303,7 @@ export async function savePage(
   const found = await findPage(marfa, page, context);
   if (found.state === 'saved') {
     if (found.item.id === draft.id) return finishLostSave(marfa, page, draft, context, editor);
-    const held = await readSaved(marfa, found.item.id, context.settings, context.catalog);
-    return { existing: true, page: held, ...(await afterSave(context, held, page, draft)) };
+    return addToSaved(marfa, page, found.item.id, draft, context, editor);
   }
   const values = pageValues(page, draft.note);
   const kind = draft.articleText && values.article_text !== undefined ? 'article' : 'page';

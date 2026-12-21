@@ -7,6 +7,7 @@ import {
   highlightAgain,
   knownCollection,
   newDraft,
+  opensOn,
   readyDraft,
   samePage,
   toSend,
@@ -42,8 +43,11 @@ type Tab = Browser.tabs.Tab;
 
 type Mode =
   | { kind: 'loading' }
-  /** `inBin`: the page is only in the Bin, which Restore brings back. */
-  | { kind: 'ready'; inBin: SavedPage | null }
+  /**
+   * `inBin`: the page is only in the Bin, which Restore brings back. `elsewhere`: the page was saved elsewhere since
+   * the draft was made, and Save adds the draft to it.
+   */
+  | { kind: 'ready'; inBin: SavedPage | null; elsewhere: SavedPage | null }
   | { kind: 'saved-now' }
   | { kind: 'saved'; page: SavedPage; edits: LiveEdits }
   | { kind: 'binned'; page: SavedPage; ids: string[] };
@@ -85,6 +89,8 @@ let lastSaved = new Date();
 let showSavedUntil = 0;
 /** The last turn of the Article text switch that took text away from the item, which Undo puts back. */
 let articleUndo: { on: boolean; removed: Record<string, unknown> } | null = null;
+/** Save added the draft to the page saved elsewhere, which the foot says until the next change. */
+let added = false;
 /** The saved page's highlights, which the list shows under the form. */
 let highlights: Highlight[] = [];
 let activeSuggestion = 0;
@@ -245,6 +251,7 @@ function renderFoot(): void {
   action.disabled = busy;
   button('bin').hidden = !saved || problem !== null;
   show('[data-in-bin]', mode.kind === 'ready' && mode.inBin !== null && problem === null);
+  show('[data-elsewhere]', mode.kind === 'ready' && mode.elsewhere !== null && problem === null);
   button('restore').disabled = busy;
   const status = $('[data-status]', HTMLElement);
   status.hidden = !saved || problem !== null;
@@ -255,7 +262,9 @@ function renderFoot(): void {
         : 'Article text removed.'
       : Date.now() < showSavedUntil
         ? 'Saved'
-        : savedWhen(lastSaved, new Date());
+        : added
+          ? 'Added to the saved page.'
+          : savedWhen(lastSaved, new Date());
   button('undo-article').hidden = !saved || problem !== null || articleUndo === null;
   show('[data-saved-now]', mode.kind === 'saved-now');
   const save = button('save');
@@ -295,9 +304,9 @@ function keepDraft(): void {
   if (mode.kind === 'ready') void drafts.keep(tab.id, tab.url, draft);
 }
 
-function toReady(inBin: SavedPage | null): void {
+function toReady(inBin: SavedPage | null, elsewhere: SavedPage | null = null): void {
   draft = readyDraft(draft, mode.kind === 'saved' || mode.kind === 'binned' ? fields : null);
-  mode = { kind: 'ready', inBin };
+  mode = { kind: 'ready', inBin, elsewhere };
   fields = draft;
   problem = null;
   articleUndo = null;
@@ -326,6 +335,7 @@ function toSaved(
   lastSaved = savedAt;
   problem = null;
   articleUndo = null;
+  added = false;
   renderForm();
   renderFoot();
 }
@@ -359,6 +369,7 @@ function change(next: Change): void {
   if (mode.kind !== 'saved') return;
   const edits = mode.edits;
   problem = null;
+  added = false;
   renderFoot();
   edits.change(next).then(renderFoot, (error: unknown) => showRefusal(error, retryEdits));
 }
@@ -395,9 +406,11 @@ async function save(): Promise<void> {
       return;
     }
     const failed = saved.afterSaveFailed;
-    if (after.changes.length > 0 || after.make !== null || failed !== undefined) {
+    if (after.changes.length > 0 || after.make !== null || failed !== undefined || after.added) {
       toSaved(after.page, after.savedAt, after.shown);
       for (const each of after.changes) change(each);
+      added = after.added;
+      renderFoot();
       if (after.make !== null) void makeCollection(after.make.title ?? '', after.make.id);
       if (failed !== undefined) showHighlightFailed(failed, sent);
     } else {
@@ -843,18 +856,20 @@ function showBlocked(): void {
   $('[data-blocked]', HTMLElement).hidden = false;
 }
 
-async function lookUp(page: PageValues): Promise<void> {
+/** `kept`: whether the draft, kept for the tab or typed while the lookup ran, wins over a page saved elsewhere. */
+async function lookUp(page: PageValues, kept: () => 'draft' | 'saved'): Promise<void> {
   try {
     const found = await ask({
       kind: 'lookup',
       tabId: tab.id,
       page: { address: page.address, canonical: page.canonical },
     });
-    if (found.state === 'saved') toSaved(found.page);
+    if (found.state === 'saved' && kept() === 'draft') toReady(null, found.page);
+    else if (found.state === 'saved') toSaved(found.page);
     else toReady(found.state === 'binned' ? found.page : null);
   } catch (error) {
     toReady(null);
-    await showRefusal(error, () => void lookUp(page));
+    await showRefusal(error, () => void lookUp(page, kept));
   }
 }
 
@@ -900,7 +915,7 @@ async function open(): Promise<void> {
     .then((picture) => (picture === null ? undefined : drawPicture(picture)))
     .catch(() => undefined);
   if (status.state === 'lapsed') {
-    mode = { kind: 'ready', inBin: null };
+    mode = { kind: 'ready', inBin: null, elsewhere: null };
     problem = signedOutFoot('lapsed');
     renderFoot();
     return;
@@ -917,7 +932,7 @@ async function open(): Promise<void> {
     },
     () => undefined,
   );
-  await lookUp(values);
+  await lookUp(values, () => opensOn(draft, settings.kinds.page));
 }
 
 void open();

@@ -20,7 +20,7 @@ describe('how highlights are painted', () => {
     const rules = paintRules();
     for (const color of COLORS) {
       const rule = new RegExp(
-        `::highlight\\(${paintName(color)}\\) \\{[^}]*text-decoration: underline 2px ${PAINTS[color].line.replace(/[()/.]/g, '\\$&')}`,
+        `::highlight\\(${paintName(color)}\\) \\{[^}]*text-decoration: underline 2px ${PAINTS[color].line.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')}`,
       );
       expect(rules.match(new RegExp(rule, 'g'))).toHaveLength(2);
     }

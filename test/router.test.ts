@@ -154,10 +154,23 @@ describe('the worker’s messages', () => {
     ['with no tab ID', { ...CONTENT, tab: {} }],
     ['with no address', { id: CONTENT.id, frameId: 0, tab: { id: 7 } }],
     ['with an address that is not the web', { ...CONTENT, url: 'about:blank' }],
+    [
+      'whose tab shows another site',
+      { ...CONTENT, tab: { id: 7, url: 'https://bank.example/account' } },
+    ],
   ])('refuses a content script %s', (_, sender) => {
     const { answer, listen } = routed();
     expect(listen({ kind: 'page-highlights' }, sender, vi.fn())).toBe(false);
     expect(answer).not.toHaveBeenCalled();
+  });
+
+  it('takes the address the tab shows, which moves with history.pushState', async () => {
+    const { answer, listen } = routed();
+    const moved = `${STORY}/next`;
+    listen({ kind: 'page-highlights' }, { ...CONTENT, tab: { id: 7, url: moved } }, vi.fn());
+    await vi.waitFor(() => {
+      expect(answer).toHaveBeenCalledWith({ kind: 'page-highlights' }, { tabId: 7, url: moved });
+    });
   });
 
   it('never hands a page an address from the message', async () => {

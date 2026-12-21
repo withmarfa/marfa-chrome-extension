@@ -2,6 +2,7 @@ import { browser } from 'wxt/browser';
 import { defineUnlistedScript } from 'wxt/utils/define-unlisted-script';
 import { Highlighter } from '../lib/highlighter';
 import { ask, isToHighlighter } from '../lib/messages';
+import { PageRun } from '../lib/page-run';
 import { loadOnPage, ON_PAGE_KEYS } from '../lib/settings';
 import { uuidv7 } from '../lib/uuid';
 
@@ -14,7 +15,7 @@ type Registry = HighlightRegistry & {
 
 interface Running {
   alive: () => boolean;
-  highlighter: Highlighter;
+  run: PageRun;
 }
 
 export default defineUnlistedScript(() => {
@@ -24,45 +25,46 @@ export default defineUnlistedScript(() => {
   const running = kept[KEY];
   // Injected again into the same page, by a click or the registration: the one already running reads again.
   if (running?.alive() === true) {
-    running.highlighter.refresh();
+    running.run.asked();
     return;
   }
   // Left over from before the extension was updated or reloaded, and cut off from it.
-  running?.highlighter.stop();
+  running?.run.stop();
 
   const registry: Registry = CSS.highlights;
   const fromPoint = registry.highlightsFromPoint?.bind(registry);
-  const highlighter = new Highlighter({
-    doc: document,
-    ask,
-    settings: () => loadOnPage(browser.storage.sync),
-    newId: () => uuidv7(),
-    painter: {
-      registry,
-      newSet: () => new Highlight(),
-      fromPoint,
-      caretAt: (x, y) => {
-        const caret = document.caretPositionFromPoint(x, y);
-        return caret === null ? null : { node: caret.offsetNode, offset: caret.offset };
+  const highlighter = () =>
+    new Highlighter({
+      doc: document,
+      ask,
+      settings: () => loadOnPage(browser.storage.sync),
+      newId: () => uuidv7(),
+      painter: {
+        registry,
+        newSet: () => new Highlight(),
+        fromPoint,
+        caretAt: (x, y) => {
+          const caret = document.caretPositionFromPoint(x, y);
+          return caret === null ? null : { node: caret.offsetNode, offset: caret.offset };
+        },
       },
-    },
-    now: () => Date.now(),
-    alive,
-  });
-  kept[KEY] = { alive, highlighter };
+      now: () => Date.now(),
+      alive,
+    });
+  const run = new PageRun(highlighter, browser.extension.inIncognitoContext);
+  kept[KEY] = { alive, run };
 
   browser.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
     if (sender.id !== browser.runtime.id || sender.tab !== undefined) return false;
     if (!isToHighlighter(message)) return false;
-    if (message.kind === 'marfa-for-chrome.refresh') highlighter.refresh();
-    else highlighter.navigated();
+    if (message.kind === 'marfa-for-chrome.refresh') run.asked();
+    else run.navigated();
     sendResponse(true);
     return false;
   });
   browser.storage.onChanged.addListener((changes, area) => {
     if (area === 'sync' && Object.keys(changes).some((key) => ON_PAGE_KEYS.includes(key))) {
-      highlighter.settingsChanged();
+      run.settingsChanged();
     }
   });
-  void highlighter.start();
 });

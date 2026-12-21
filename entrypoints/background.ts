@@ -84,7 +84,7 @@ export default defineBackground(() => {
       const tabs = await browser.tabs.query({ url: WEB_PAGES });
       await Promise.all(
         tabs.map(async (tab) => {
-          if (tab.id !== undefined && canReadPage(tab.url)) {
+          if (tab.id !== undefined && !tab.incognito && canReadPage(tab.url)) {
             await runHighlighter(tab.id).catch(() => undefined);
           }
         }),
@@ -119,7 +119,10 @@ export default defineBackground(() => {
     }
     try {
       const tab = await browser.tabs.get(tabId);
-      if (canReadPage(tab.url) && wantsOnPages(await loadOnPage(sync))) await runHighlighter(tabId);
+      if (!canReadPage(tab.url) || !wantsOnPages(await loadOnPage(sync))) return;
+      await runHighlighter(tabId);
+      // In an Incognito tab the script waits to be asked.
+      if (tab.incognito) await tell(tabId, { kind: 'marfa-for-chrome.refresh' });
     } catch {
       // A page the extension can't script stays as it is.
     }
@@ -131,6 +134,7 @@ export default defineBackground(() => {
     await Promise.all(
       tabs.map(async (tab) => {
         if (tab.id === undefined || tab.id === from.tabId || tab.url === undefined) return;
+        if (tab.incognito) return;
         if (pageOf(tab.url) !== page) return;
         await tell(tab.id, { kind: 'marfa-for-chrome.refresh' }).catch(() => undefined);
       }),

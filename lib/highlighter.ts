@@ -75,6 +75,22 @@ const INTERACTIVE =
   'a[href], button, input, textarea, select, label, summary, [contenteditable], [role="button"]';
 
 /**
+ * Marfa's list from a load, with each highlight added here that the load can't list yet: `added` holds the first
+ * load that lists each one.
+ */
+export function withAdded(
+  listed: Highlight[],
+  added: ReadonlyMap<string, number>,
+  load: number,
+  painted: (id: string) => Highlight | undefined,
+): Highlight[] {
+  const missing = [...added]
+    .filter(([id, listedFrom]) => listedFrom > load && !listed.some((each) => each.id === id))
+    .flatMap(([id]) => painted(id) ?? []);
+  return [...listed, ...missing];
+}
+
+/**
  * Paints the saved page's highlights, offers the bar on a selection and the card on a click. It writes only through
  * the worker, and only from the owner's own presses, read from trusted events.
  */
@@ -93,6 +109,8 @@ export class Highlighter {
   private frame: number | null = null;
   private selectionAt: Range | null = null;
   private readonly writes = new Map<string, Promise<void>>();
+  /** Highlights added here, with the first load that lists them: one sent before Marfa answered may not. */
+  private readonly added = new Map<string, number>();
   private notes: { id: string; later: Later<string> } | null = null;
   private readonly undo: (() => void)[] = [];
 
@@ -181,10 +199,21 @@ export class Highlighter {
     this.loadedAt = this.deps.now();
     this.saved = answer.saved;
     this.budget.reset();
-    this.painter.show(answer.saved ? answer.highlights : []);
-    if (!answer.saved) {
+    this.painter.show(
+      answer.saved
+        ? withAdded(answer.highlights, this.added, generation, (id) => this.painter.get(id))
+        : [],
+    );
+    for (const [id, listedFrom] of this.added) if (listedFrom <= generation) this.added.delete(id);
+    if (!answer.saved && this.ui.barChoosing) this.ui.hideBar();
+    const open = this.ui.cardOpen;
+    const fresh = open === null ? undefined : this.painter.get(open);
+    if (fresh === undefined) {
+      this.notes = null;
       this.ui.closeCard();
-      if (this.ui.barChoosing) this.ui.hideBar();
+    } else {
+      this.ui.setColor(fresh.color);
+      if (this.notes?.later.pending !== true) this.ui.setNote(fresh.note);
     }
     this.afterPaint();
   }
@@ -192,6 +221,7 @@ export class Highlighter {
   private reset(): void {
     this.saved = false;
     this.address = '';
+    this.added.clear();
     this.painter.clear();
     this.ui.hideBar();
     this.closeCard();
@@ -235,6 +265,10 @@ export class Highlighter {
   }
 
   private changed(records: MutationRecord[]): void {
+    if (!this.deps.alive()) {
+      this.stop();
+      return;
+    }
     const host = this.deps.doc.documentElement;
     const own = (node: Node) => node.parentNode === host && node.nodeName === 'MARFA-FOR-CHROME';
     const theirs = records.some(
@@ -446,6 +480,7 @@ export class Highlighter {
       createdAt: new Date(this.deps.now()).toISOString(),
     };
     this.painter.add(made, text.range(quote.start, quote.end));
+    this.added.set(id, Infinity);
     this.afterPaint();
     let answered: Highlight;
     try {
@@ -454,11 +489,13 @@ export class Highlighter {
         highlight: { id, quote, text: quote.exact, color },
       });
     } catch (error) {
+      this.added.delete(id);
       this.painter.remove(id);
       this.afterPaint();
       this.ui.showBarProblem(wordsForFailure(error).words);
       return;
     }
+    this.added.set(id, this.generation + 1);
     this.painter.update(id, answered);
     this.afterPaint();
     doc.getSelection()?.removeAllRanges();
@@ -477,17 +514,24 @@ export class Highlighter {
   private clicked(event: MouseEvent): void {
     if (event.button !== 0 || this.ui.holds(event)) return;
     if (this.painter.highlights.length === 0) return;
-    if (this.deps.doc.getSelection()?.isCollapsed === false) return;
     const target = event.target instanceof Element ? event.target : null;
     if (target?.closest(INTERACTIVE) != null) return;
-    const found = this.painter.at(event.clientX, event.clientY);
+    const { clientX, clientY } = event;
+    // Chrome collapses a selection clicked inside only after the click event, as after ⌃⇧H.
+    setTimeout(() => {
+      this.clickedAt(clientX, clientY);
+    }, 0);
+  }
+
+  private clickedAt(clientX: number, clientY: number): void {
+    if (this.deps.doc.getSelection()?.isCollapsed === false) return;
+    const found = this.painter.at(clientX, clientY);
     if (found === null) return;
     const range = this.painter.rangeOf(found.id);
     const rects = range === null ? [] : Array.from(range.getClientRects());
-    const line =
-      rects.find((rect) => event.clientY >= rect.top && event.clientY <= rect.bottom) ?? rects[0];
+    const line = rects.find((rect) => clientY >= rect.top && clientY <= rect.bottom) ?? rects[0];
     if (line === undefined) return;
-    this.openCard(found.id, line, event.clientX, false);
+    this.openCard(found.id, line, clientX, false);
   }
 
   private openCard(id: string, line: DOMRect, x: number, focusNote: boolean): void {

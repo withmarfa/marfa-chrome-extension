@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { changedElsewhere, wordsForFailure } from '../lib/highlighter';
+import { changedElsewhere, withAdded, wordsForFailure } from '../lib/highlighter';
+import type { Highlight } from '../lib/highlights';
 import { AskError } from '../lib/messages';
 
 describe('wordsForFailure', () => {
@@ -41,5 +42,33 @@ describe('changedElsewhere', () => {
 
   it('is true when Marfa took another change in between', () => {
     expect(changedElsewhere(3, 6)).toBe(true);
+  });
+});
+
+describe('withAdded', () => {
+  const made = (id: string): Highlight => ({
+    id,
+    version: 1,
+    text: id,
+    note: '',
+    color: 'yellow',
+    anchor: { exact: id, prefix: '', suffix: '', start: 0 },
+    createdAt: '2026-12-20T10:00:00.000Z',
+  });
+  const painted = new Map(['old', 'saving', 'saved', 'listed'].map((id) => [id, made(id)]));
+  const added = new Map([
+    ['saving', Infinity],
+    ['saved', 4],
+    ['listed', 4],
+  ]);
+
+  it('keeps a highlight still saving, and one Marfa answered after the load was sent', () => {
+    const shown = withAdded([made('old'), made('listed')], added, 3, (id) => painted.get(id));
+    expect(shown.map(({ id }) => id)).toEqual(['old', 'listed', 'saving', 'saved']);
+  });
+
+  it('leaves out one the load was sent after, which Marfa would have listed', () => {
+    const shown = withAdded([made('old')], added, 4, (id) => painted.get(id));
+    expect(shown.map(({ id }) => id)).toEqual(['old', 'saving']);
   });
 });

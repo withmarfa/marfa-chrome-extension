@@ -305,7 +305,7 @@ export class OnPage {
     const say = element('div', 'say', { role: 'status' });
     say.hidden = true;
     card.append(row, note, say);
-    // Keys typed in the card are the card's: the page's own shortcuts never see them.
+    // Keys typed here stop at the card, out of reach of page shortcuts that listen as keys bubble.
     for (const type of ['keydown', 'keyup', 'keypress']) {
       card.addEventListener(type, (event) => {
         event.stopPropagation();

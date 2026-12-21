@@ -62,15 +62,16 @@
 `on-page.ts` checks the highlighter on pages it serves from this computer, reading the bar, Saved, the card and the note marks through their closed shadow root over the DevTools protocol, and what is painted through `CSS.highlights`, which the page shares. It checks:
 
 - the worker registering the highlighter for the top frame of web pages with access to all sites, and the highlighter running as a page loads;
-- the bar on a selection on a saved page, with six colors and Add Note, and none for words in a field or in text being edited; a color, which paints the highlight, shows Saved and reaches Marfa; and Add Note, which saves in the default color and opens the card with the note focused;
+- no paint rules on a page with nothing painted, and paint rules and highlight names that name only colors;
+- the bar on a selection made with the pointer or the keys on a saved page, with six colors and Add Note, and none for a selection the page's script made, for words in a field or in text being edited; a color, which paints the highlight, shows Saved and reaches Marfa; and Add Note, which saves in the default color and opens the card with the note focused;
 - the card on a click: its color, a color change applied at once, a note saved after a pause and on close, the note mark at the highlight's end and its click, Escape and a click elsewhere, and Delete;
 - a selection over a highlight, which makes a second one, with a click where they overlap opening the newest;
 - a reload, and running the highlighter again, which paints nothing twice;
 - a version conflict and an unreachable Marfa while the card saves, with Try Again;
 - two tabs on one page, where a highlight made in one is painted in the other, and one deleted in one leaves the other and closes its open card;
 - the system dark on a light page and the page dark with the system light, where the bar and the card follow the system;
-- a page whose CSS fights back, a page that renders its text again, a page that adds its text late, and a page that navigates in place;
-- the Highlights settings reaching an open tab without a reload, and the registration following the switches and access to all sites, turned off and on again;
+- a page whose CSS fights back and shows its own popover in the top layer, a page that renders its text again, a page that adds its text late, and a page that navigates in place and renders the new page late;
+- the Highlights settings reaching an open tab without a reload, Add Note opening the card with highlights not shown, and the registration following the switches and access to all sites, turned off and on again;
 - an unreachable Marfa when the page loads, with nothing drawn;
 - without access to all sites, nothing painted until the toolbar button looks the page up, or ⌃⇧H runs the highlighter;
 - Disconnect at the end, which revokes the app.

@@ -1,6 +1,6 @@
 # Chrome Web Store listing
 
-Everything the Chrome Web Store Developer Dashboard asks for, ready to paste. Nothing here has been submitted. The extension goes to the store once Marfa reaches version 0.1.
+Everything the Chrome Web Store Developer Dashboard asks for, ready to paste. Nothing here has been submitted, and no date for submitting it is set.
 
 The fields follow Chrome's documentation for the [Store listing tab](https://developer.chrome.com/docs/webstore/cws-dashboard-listing) and the [Privacy practices tab](https://developer.chrome.com/docs/webstore/cws-dashboard-privacy). Check each against the live dashboard when you submit, since its forms can change.
 

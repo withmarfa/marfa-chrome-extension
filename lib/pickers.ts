@@ -16,7 +16,7 @@ export interface TagCount {
 }
 
 const COLLECTION = 'core.collection';
-/** `GET /items` answers at most 500; Find a Collection searches past them. */
+/** The most the picker lists; Find a Collection searches past them. */
 export const MOST_COLLECTIONS = 500;
 const MOST_FOUND = 50;
 

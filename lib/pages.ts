@@ -3,10 +3,8 @@ export interface PageOf<T> {
   next_cursor: string | null;
 }
 
-/**
- * The first `most` rows of a list. A page can be short, or empty, with more after it (a page ends at 4 MiB), so only
- * a null cursor ends the list.
- */
+// A page can be short, or empty, with more after it, as the server also ends one at 4 MiB
+// (Marfa 0.0.180), so only a null cursor ends a list.
 export async function follow<T>(
   most: number,
   read: (cursor: string | undefined, left: number) => Promise<PageOf<T>>,

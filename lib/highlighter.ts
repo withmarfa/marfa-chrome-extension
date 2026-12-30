@@ -92,7 +92,7 @@ function textAfter(range: Range, end: Box): Box[] {
   walker.currentNode = start;
   const piece = block.ownerDocument.createRange();
   const boxes: Box[] = [];
-  let node: Node | null = start instanceof Text ? start : walker.nextNode();
+  let node = start instanceof Text ? start : walker.nextNode();
   for (let read = 0; node instanceof Text && read < MOST_AFTER; read++) {
     if (range.comparePoint(node, node.length) === 1) {
       piece.setStart(node, node === start ? range.endOffset : 0);

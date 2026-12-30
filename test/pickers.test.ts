@@ -51,6 +51,11 @@ describe('the pickers', () => {
       { tag: 'work', count: 9 },
       { tag: 'to read', count: 2 },
     ];
-    expect(await listTags(testMarfa(() => json({ data: tags, next_cursor: null })))).toEqual(tags);
+    const marfa = testMarfa((request) =>
+      new URL(request.url).searchParams.has('cursor')
+        ? json({ data: tags.slice(1), next_cursor: null })
+        : json({ data: tags.slice(0, 1), next_cursor: 'next' }),
+    );
+    expect(await listTags(marfa)).toEqual(tags);
   });
 });

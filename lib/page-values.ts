@@ -193,7 +193,7 @@ export function readMetadata(doc: Document, address: string): PageMetadata {
         doc.querySelector('meta[http-equiv="content-language" i]')?.getAttribute('content'),
       ) ??
       languageTag(meta(doc, 'og:locale')),
-    siteName: meta(doc, 'og:site_name', 'application-name') ?? nameOf(ld('publisher')) ?? null,
+    siteName: meta(doc, 'og:site_name', 'application-name') ?? nameOf(ld('publisher')),
     favicon: webAddress(icon, base),
   };
 }

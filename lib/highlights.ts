@@ -1,6 +1,7 @@
 import type { components } from '@withmarfa/client';
 import { MOST_QUOTE, type Anchor, type Quote } from './anchor';
 import { RefusedError, type Marfa } from './marfa';
+import { follow } from './pages';
 import type { HighlightChange } from './messages';
 import { mapItem } from './mapping';
 import { asSelection } from './page-read';
@@ -101,10 +102,8 @@ function inPageOrder(one: Highlight, other: Highlight): number {
 
 /** Every highlight of the page in `state`, across as many pages of results as Marfa gives. */
 async function listOf(marfa: Marfa, pageId: string, state: string): Promise<Item[]> {
-  const items: Item[] = [];
-  let cursor: string | undefined;
-  do {
-    const page = await marfa.send((client) =>
+  const rows = await follow(Infinity, (cursor) =>
+    marfa.send((client) =>
       client.GET('/items', {
         params: {
           query: {
@@ -116,11 +115,9 @@ async function listOf(marfa: Marfa, pageId: string, state: string): Promise<Item
           },
         },
       }),
-    );
-    items.push(...(page.data as Item[]));
-    cursor = page.next_cursor ?? undefined;
-  } while (cursor !== undefined);
-  return items;
+    ),
+  );
+  return rows as Item[];
 }
 
 /** Marfa refused because the grant can't read highlights or their edge to the page, so there are none to see. */

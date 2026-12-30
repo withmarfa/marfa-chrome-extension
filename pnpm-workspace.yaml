@@ -1,0 +1,8 @@
+# WithMarfa publishes its own packages, so a release can be used the day it is made.
+minimumReleaseAgeExclude:
+  - '@withmarfa/*'
+# linkedom 0.18.15, which WXT and Defuddle use in Node and the built extension leaves out, asks for htmlparser2 10,
+# whose domutils has the advisories GHSA-qx47-vpjg-465w and GHSA-67qx-9g9r-35qr. Remove this override when linkedom
+# asks for htmlparser2 12 or later.
+overrides:
+  'linkedom>htmlparser2': ^12.0.0

@@ -11,7 +11,7 @@ updates:
     # @withmarfa/client moves with the Marfa release the extension is built against.
     ignore:
       - dependency-name: '@withmarfa/client'
-      # typescript-eslint refuses TypeScript 7.
+      # typescript-eslint 8 admits TypeScript below 6.1. Look again when its peer range admits 7.
       - dependency-name: 'typescript'
         update-types: ['version-update:semver-major']
     open-pull-requests-limit: 1

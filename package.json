@@ -5,9 +5,9 @@
   "version": "0.0.0",
   "type": "module",
   "license": "MIT",
-  "packageManager": "pnpm@10.32.1",
+  "packageManager": "pnpm@12.31.0",
   "engines": {
-    "node": ">=22.18.0"
+    "node": ">=26"
   },
   "scripts": {
     "dev": "wxt",
@@ -33,17 +33,17 @@
     "@eslint/js": "10.0.1",
     "@types/node": "26.6.12",
     "eslint": "10.17.0",
-    "globals": "17.15.0",
+    "globals": "17.15.1",
     "jsdom": "31.3.0",
     "playwright": "1.66.1",
     "prettier": "3.10.3",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.76.0",
+    "typescript-eslint": "8.79.0",
     "vitest": "5.1.2",
     "wxt": "0.21.5"
   },
   "dependencies": {
-    "@withmarfa/client": "0.0.159",
+    "@withmarfa/client": "0.0.190",
     "approx-string-match": "2.0.3",
     "defuddle": "0.19.13"
   }

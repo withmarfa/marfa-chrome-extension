@@ -1,7 +1,7 @@
 import type { components } from '@withmarfa/client';
 
 /**
- * `GET /types` from a test Marfa at 0.0.159, without `description` and `guidance`: the `core.` and `system.`
+ * `GET /types` from a test Marfa at 0.0.190, without `description` and `guidance`: the `core.` and `system.`
  * types it ships, each listed with the fields it inherits, and a plugin's `rss.` types, with only their own.
  */
 export const SHIPPED: components['schemas']['ListedType'][] = [
@@ -2299,16 +2299,16 @@ export const SHIPPED: components['schemas']['ListedType'][] = [
       origin: 'plugin',
       plugin: {
         name: 'rss',
-        version: '0.0.41',
+        version: '0.0.66',
       },
       created_by: {
-        kind: 'key',
-        id: '01a246ed-db98-7514-a359-d6df702bf4f4',
-        name: 'Test instance admin',
+        kind: 'local',
+        id: 'local',
+        name: 'Local command',
       },
     },
     creatable: true,
-    revision: '5d8603108a0121d6b60bf0b96522f7273a9d70c3a4e4512306dc53f0b2e8003a',
+    revision: 'e6e37e0f3c37b7e2dc3467a6e83f2d5e7377193c2bb043f9ed3b85ca93e84ea8',
   },
   {
     id: 'rss.picture',
@@ -2326,16 +2326,16 @@ export const SHIPPED: components['schemas']['ListedType'][] = [
       origin: 'plugin',
       plugin: {
         name: 'rss',
-        version: '0.0.41',
+        version: '0.0.66',
       },
       created_by: {
-        kind: 'key',
-        id: '01a246ed-db98-7514-a359-d6df702bf4f4',
-        name: 'Test instance admin',
+        kind: 'local',
+        id: 'local',
+        name: 'Local command',
       },
     },
     creatable: true,
-    revision: '8812d9cab9a13fa7ec586196d2d69554a02fb9d42e59da30d5de134a8a560359',
+    revision: 'b00f309bc95eb6daef4045bdef38156337cdf4b842caeadea664cd3f89ac634e',
   },
   {
     id: 'system.connection',
@@ -2434,7 +2434,7 @@ export const SHIPPED: components['schemas']['ListedType'][] = [
       created_by: null,
     },
     creatable: false,
-    revision: '2ef0c9d8677c65a061b0d2088a396f6c0b9163ef438a1f8e6fcaaf707908e9c0',
+    revision: 'b48a2eb006ba5fcb03c9b2da1e40df2e161ff4fbffb53f75f86bd4e24f571d38',
   },
   {
     id: 'system.view',

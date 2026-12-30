@@ -234,7 +234,7 @@ export const BAR: Match = (part) => classed('bar')(part) && part.attrs['data-sta
 export const SAVED: Match = (part) => classed('bar')(part) && part.text === 'Saved';
 export const CARD: Match = (part) => part.attrs.role === 'dialog';
 export const NOTE: Match = (part) => part.tag === 'textarea';
-export const MARK: Match = labelled('Show Note');
+export const MARK = labelled('Show Note');
 export const SAY: Match = (part) => part.attrs.role === 'status' && classed('say')(part);
 export const inCard =
   (label: string): Match =>

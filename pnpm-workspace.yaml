@@ -1,0 +1,7 @@
+# WithMarfa publishes its own packages, so a release can be used the day it is made.
+minimumReleaseAgeExclude:
+  - '@withmarfa/*'
+# linkedom 0.18.15, which WXT and Defuddle use in Node, asks for htmlparser2 10, and that brings a domutils
+# with a quadratic search (GHSA advisory fixed in 4.1.0). Look again when linkedom asks for htmlparser2 12.
+overrides:
+  'linkedom>htmlparser2': ^12.0.0

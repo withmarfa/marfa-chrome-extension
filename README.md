@@ -17,7 +17,7 @@ Each highlight is a separate item in your Marfa, linked to its page.
 
 This extension isn't in the Chrome Web Store yet. Marfa changes often, and the extension changes with it. Until it's in the store, install it from source.
 
-You need Chrome 140 or later, [Node.js](https://nodejs.org) 22.18 or later, [pnpm](https://pnpm.io), and Git.
+You need Chrome 140 or later, [Node.js](https://nodejs.org) 26 or later, [pnpm](https://pnpm.io), and Git.
 
 1. Clone the repository, and open it:
 

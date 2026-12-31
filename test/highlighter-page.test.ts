@@ -5,6 +5,7 @@ import type { Highlight } from '../lib/highlights';
 import { AskError, type Request } from '../lib/messages';
 import { OnPage, type BarActions, type CardActions } from '../lib/on-page';
 import type { RangeSet } from '../lib/painter';
+import { PROBLEM_MS } from '../lib/pill';
 import type { Color, OnPageSettings } from '../lib/settings';
 
 const WORDS = 'The hard part is not the trains. It is the paperwork between them.';
@@ -37,6 +38,7 @@ interface Waiting {
   reject: (error: unknown) => void;
 }
 
+const UNREACHABLE = new AskError({ kind: 'unreachable', origin: 'https://marfa.test' }, false);
 const RECT = { left: 10, top: 20, right: 110, bottom: 36, width: 100, height: 16, x: 10, y: 20 };
 
 function highlight(id: string, exact: string, more: Partial<Highlight> = {}): Highlight {
@@ -244,10 +246,7 @@ describe('the card', () => {
     const card = cardFor(inside, 'h1');
     card.delete();
     await vi.advanceTimersByTimeAsync(0);
-    await answer(
-      'delete-highlight',
-      new AskError({ kind: 'unreachable', origin: 'https://marfa.test' }, false),
-    );
+    await answer('delete-highlight', UNREACHABLE);
     card.note('Still here');
     await vi.advanceTimersByTimeAsync(600);
     expect(sent('change-highlight')).toEqual([
@@ -334,7 +333,6 @@ describe('moving to another page', () => {
 });
 
 describe('a write that lands or fails once its card has closed', () => {
-  const UNREACHABLE = new AskError({ kind: 'unreachable', origin: 'https://marfa.test' }, false);
   const WHY = 'Can’t connect to your Marfa.';
   type Page = Awaited<ReturnType<typeof started>>;
   const move = ({ highlighter: page }: Page) => {
@@ -356,16 +354,32 @@ describe('a write that lands or fails once its card has closed', () => {
         page.stop();
       },
     ],
-  ])('says a note wasn’t saved, with the card %s', async (_, close) => {
+  ])('says a note may not have been saved, with the card %s', async (_, close) => {
     const page = await started([highlight('h1', PAPERWORK)]);
     cardFor(page.inside, 'h1').note('Read by the sea');
     close(page);
     await vi.advanceTimersByTimeAsync(0);
     await answer('change-highlight', UNREACHABLE);
-    expect(said).toEqual([['The highlight’s note wasn’t saved', WHY]]);
+    expect(said).toEqual([['The highlight’s note may not have been saved', WHY]]);
   });
 
-  it('says a color wasn’t changed and a highlight wasn’t deleted, and nothing while the card is open', async () => {
+  it.each([
+    ['refuses', new AskError(null, false), 'Your Marfa didn’t save this.'],
+    [
+      'has ended the sign-in',
+      new AskError(null, true),
+      'Sign in to your Marfa again from the toolbar button.',
+    ],
+  ])('says a note wasn’t saved when Marfa %s', async (_, error, why) => {
+    const { inside } = await started([highlight('h1', PAPERWORK)]);
+    cardFor(inside, 'h1').note('Read by the sea');
+    inside.closeCard();
+    await vi.advanceTimersByTimeAsync(0);
+    await answer('change-highlight', error);
+    expect(said).toEqual([['The highlight’s note wasn’t saved', why]]);
+  });
+
+  it('says a color, then a delete, may not have been made, and nothing while the card is open', async () => {
     const page = await started([highlight('h1', PAPERWORK)]);
     const card = cardFor(page.inside, 'h1');
     card.color('pink');
@@ -377,12 +391,33 @@ describe('a write that lands or fails once its card has closed', () => {
     move(page);
     await vi.advanceTimersByTimeAsync(0);
     await answer('change-highlight', UNREACHABLE);
+    await vi.advanceTimersByTimeAsync(PROBLEM_MS);
     await answer('delete-highlight', UNREACHABLE);
     expect(said).toEqual([
-      ['The highlight’s color wasn’t changed', WHY],
-      ['The highlight wasn’t deleted', WHY],
+      ['The highlight’s color may not have been changed', WHY],
+      ['The highlight may not have been deleted', WHY],
     ]);
   });
+
+  it.each([
+    ['may not have been', UNREACHABLE, new AskError(null, false)],
+    ['weren’t', new AskError(null, false), new AskError(null, false)],
+  ])(
+    'says both %s saved when a second fails while the first still shows',
+    async (words, ...errors) => {
+      const { inside } = await started([highlight('h1', PAPERWORK)]);
+      const card = cardFor(inside, 'h1');
+      card.color('pink');
+      card.note('Read by the sea');
+      inside.closeCard();
+      for (const error of errors) {
+        await vi.advanceTimersByTimeAsync(0);
+        await answer('change-highlight', error);
+      }
+      expect(said).toHaveLength(2);
+      expect(said[1]?.[0]).toBe(`Changes to your highlights ${words} saved`);
+    },
+  );
 
   it('says a new highlight wasn’t saved, once, and drops the note written on it', async () => {
     const page = await started();
@@ -418,6 +453,25 @@ describe('a write that lands or fails once its card has closed', () => {
 });
 
 describe('reading the highlights again', () => {
+  it('sends a change to a highlight Marfa lists again, once deleted here or never answered for', async () => {
+    const { highlighter: page, inside } = await started([highlight('h1', PAPERWORK)]);
+    cardFor(inside, 'h1').delete();
+    await vi.advanceTimersByTimeAsync(0);
+    await answer('delete-highlight', null);
+    barFor(inside, 'the trains').color('blue');
+    await vi.advanceTimersByTimeAsync(0);
+    await answer('add-highlight', UNREACHABLE);
+    page.refresh();
+    await answer('page-highlights', {
+      settings: settings(),
+      saved: true,
+      highlights: [highlight('h1', PAPERWORK), highlight('made-1', 'the trains')],
+    });
+    for (const id of ['h1', 'made-1']) cardFor(inside, id).color('pink');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent('change-highlight')).toHaveLength(2);
+  });
+
   it('waits until the tab is shown', async () => {
     const { highlighter: page } = await started();
     hidden = true;

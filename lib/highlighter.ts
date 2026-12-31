@@ -7,6 +7,8 @@ import { Later } from './later';
 import { AskError, type Answers, type HighlightChange, type Request } from './messages';
 import { OnPage } from './on-page';
 import { Painter, type PainterDeps } from './painter';
+import { PROBLEM_MS } from './pill';
+import type { Problem } from './problems';
 import type { Color, OnPageSettings } from './settings';
 
 export interface HighlighterDeps {
@@ -57,9 +59,26 @@ export function wordsForFailure(error: unknown): { words: string; retry: boolean
   return { words: 'Your Marfa didn’t save this.', retry: true };
 }
 
-function isGone(error: unknown): boolean {
-  return error instanceof AskError && error.problem?.kind === 'gone';
+function failedAs(error: unknown, kind: Problem['kind']): boolean {
+  return error instanceof AskError && error.problem?.kind === kind;
 }
+
+/** What the page says of a write that failed: when it wasn't made, and when no answer says whether it was. */
+const LOST = {
+  add: ['The highlight wasn’t saved', 'The highlight may not have been saved'],
+  color: [
+    'The highlight’s color wasn’t changed',
+    'The highlight’s color may not have been changed',
+  ],
+  note: ['The highlight’s note wasn’t saved', 'The highlight’s note may not have been saved'],
+  delete: ['The highlight wasn’t deleted', 'The highlight may not have been deleted'],
+  several: [
+    'Changes to your highlights weren’t saved',
+    'Changes to your highlights may not have been saved',
+  ],
+} as const;
+
+type Write = Exclude<keyof typeof LOST, 'several'>;
 
 /** Whether Marfa's answer shows a change made elsewhere since the version the page knew. */
 export function changedElsewhere(known: number, answered: number): boolean {
@@ -160,9 +179,14 @@ export class Highlighter {
   private readonly writes = new Map<string, Promise<void>>();
   /** Highlights added here, with the first load that lists them: one sent before Marfa answered may not. */
   private readonly added = new Map<string, number>();
-  /** Highlights deleted here or never saved, so a write still waiting for one has nothing left to change. */
+  /**
+   * Highlights deleted here or never saved, so a write still waiting for one has nothing left to change. Marfa lists
+   * one again after a restore, or a save whose answer was lost.
+   */
   private readonly gone = new Set<string>();
   private notes: { id: string; later: Later<string> } | null = null;
+  /** The failed write the page last spoke of, empty for several, and until when it shows. */
+  private said = { about: '', unsure: false, until: 0 };
   private readonly undo: (() => void)[] = [];
 
   constructor(private readonly deps: HighlighterDeps) {
@@ -261,6 +285,7 @@ export class Highlighter {
     this.address = address;
     this.loadedAt = this.deps.now();
     this.saved = answer.saved;
+    if (answer.saved) for (const { id } of answer.highlights) this.gone.delete(id);
     if (changes === this.settingsChanges) this.useSettings(answer.settings);
     this.budget.reset();
     this.painter.show(
@@ -585,9 +610,8 @@ export class Highlighter {
         this.painter.remove(id);
         if (this.ui.cardOpen === id) this.closeCard();
         this.afterPaint();
-        const { words } = wordsForFailure(error);
-        if (this.ui.barShown) this.ui.showBarProblem(words);
-        else this.deps.sayOnPage('The highlight wasn’t saved', words);
+        if (this.ui.barShown) this.ui.showBarProblem(wordsForFailure(error).words);
+        else this.sayLost(id, 'add', error);
         return;
       }
       this.added.set(id, this.generation + 1);
@@ -707,11 +731,7 @@ export class Highlighter {
         if (this.ui.cardOpen === id) this.ui.say(null);
         if (known !== undefined && changedElsewhere(known, edited.version)) await this.catchUp(id);
       } catch (error) {
-        const lost =
-          change.field === 'color'
-            ? 'The highlight’s color wasn’t changed'
-            : 'The highlight’s note wasn’t saved';
-        this.failed(id, lost, error, () => void this.change(id, change));
+        this.failed(id, change.field, error, () => void this.change(id, change));
         if (change.field === 'color' && before !== undefined) {
           this.painter.update(id, { color: before.color });
           if (this.ui.cardOpen === id) this.ui.setColor(before.color);
@@ -742,8 +762,8 @@ export class Highlighter {
       try {
         await this.deps.ask({ kind: 'delete-highlight', id });
       } catch (error) {
-        if (!isGone(error)) {
-          this.failed(id, 'The highlight wasn’t deleted', error, () => void this.remove(id));
+        if (!failedAs(error, 'gone')) {
+          this.failed(id, 'delete', error, () => void this.remove(id));
           return;
         }
       }
@@ -759,14 +779,26 @@ export class Highlighter {
   }
 
   /** The card says why while it is open, with Try Again; once it has closed, the page says what was lost. */
-  private failed(id: string, lost: string, error: unknown, retry: () => void): void {
+  private failed(id: string, write: Write, error: unknown, retry: () => void): void {
     const { words, retry: again } = wordsForFailure(error);
-    if (isGone(error)) {
+    if (failedAs(error, 'gone')) {
       this.painter.remove(id);
       this.afterPaint();
     }
     if (this.ui.cardOpen === id) this.ui.say(again ? { words, retry } : { words });
-    else this.deps.sayOnPage(lost, words);
+    else this.sayLost(id, write, error);
+  }
+
+  /** The page shows one message at a time, so one that replaces another still showing speaks for both. */
+  private sayLost(id: string, write: Write, error: unknown): void {
+    const now = this.deps.now();
+    const showing = now < this.said.until;
+    const about = `${write} ${id}`;
+    const several = showing && this.said.about !== about;
+    const unsure = failedAs(error, 'unreachable') || (showing && this.said.unsure);
+    this.said = { about: several ? '' : about, unsure, until: now + PROBLEM_MS };
+    const [notMade, unknown] = LOST[several ? 'several' : write];
+    this.deps.sayOnPage(unsure ? unknown : notMade, wordsForFailure(error).words);
   }
 }
 

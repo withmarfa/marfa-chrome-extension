@@ -79,8 +79,6 @@ export interface StoredItem {
   tier: string;
   properties: Record<string, unknown>;
   created_at: string;
-  trashed_at: string | null;
-  restored_at: string | null;
   edges: Record<
     string,
     { data: { type: string; from_id: string; to_id: string }[]; next_cursor: null }
@@ -109,8 +107,6 @@ export function itemStore({ pageSize = 500 }: { pageSize?: number } = {}) {
       tier: 'library',
       properties: {},
       created_at: now(),
-      trashed_at: null,
-      restored_at: null,
       edges: {},
       ...item,
     };
@@ -195,28 +191,11 @@ export function itemStore({ pageSize = 500 }: { pageSize?: number } = {}) {
     }
     if (request.method === 'POST' && path === '/items/trash-named') {
       const body = (await request.json()) as { items: { id: string }[] };
-      if (body.items.length > 20) return refusal(400, 'validation_error');
-      const named = body.items.map(({ id }) => items.get(id));
-      if (named.some((item) => item === undefined || item.state === 'trashed')) {
-        return refusal(404, 'not_found');
+      for (const { id } of body.items) {
+        const item = items.get(id);
+        if (item !== undefined) item.state = 'trashed';
       }
-      const at = now();
-      for (const item of named) {
-        if (item === undefined) continue;
-        item.state = 'trashed';
-        item.trashed_at = at;
-      }
-      return json({ trashed: body.items.length });
-    }
-    const restore = /^\/items\/([^/]+)\/restore$/.exec(path)?.[1];
-    if (request.method === 'POST' && restore !== undefined) {
-      const item = items.get(restore);
-      if (item === undefined) return refusal(404, 'not_found');
-      if (item.state !== 'trashed') return refusal(400, 'invalid_transition');
-      item.state = 'active';
-      item.trashed_at = null;
-      item.restored_at = now();
-      return json({ item });
+      return json({ ok: true });
     }
     return refusal(404, 'not_found');
   };

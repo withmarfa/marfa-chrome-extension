@@ -76,7 +76,7 @@ const SAMPLES: { [K in Request['kind']]: Extract<Request, { kind: K }> } = {
     },
   },
   bin: { kind: 'bin', tabId: 7, address: STORY, id: ITEM },
-  restore: { kind: 'restore', tabId: 7, address: STORY, ids: [ITEM] },
+  restore: { kind: 'restore', tabId: 7, address: STORY, id: ITEM },
   collections: { kind: 'collections' },
   'new-collection': { kind: 'new-collection', title: 'Reading', id: ITEM },
   tags: { kind: 'tags' },

@@ -2,7 +2,7 @@ import type { components } from '@withmarfa/client';
 import { settingsFor, type Change, type Editor } from './edit';
 import { imageBytes, type ImageDeps } from './image';
 import { lookUp, type Found, type LookupMemory } from './lookup';
-import { RefusedError, type Marfa } from './marfa';
+import type { Marfa } from './marfa';
 import { draftDefaults, mergeChanges, ownerSet } from './merge';
 import {
   fieldRows,
@@ -92,7 +92,7 @@ export type PageSaved =
    */
   | ({ existing: true; page: SavedPage; added?: true } & AfterSaveFailed);
 
-function savedItem(item: Item): SavedItem {
+export function savedItem(item: Item): SavedItem {
   return {
     id: item.id,
     version: item.version,
@@ -447,66 +447,4 @@ export async function saveImage(
     values.image_height = size.height;
   }
   return saveKind(marfa, 'image', values, context, id);
-}
-
-/** Marfa's limit on the items one `trash-named` request moves. */
-const MOST_TRASHED = 20;
-
-/** What Move to Bin moved, for Undo, and what it could not move when a later request failed. */
-export interface Binned {
-  ids: string[];
-  notBinned?: { ids: string[]; problem: Problem | null };
-}
-
-/**
- * Moves the items to the Bin, `MOST_TRASHED` to a request, and answers those moved and those a later request could not
- * move. Marfa moves each request's items all or none, so when the first fails nothing moved, and it throws.
- */
-export async function binItems(marfa: Marfa, ids: string[]): Promise<Binned> {
-  for (let at = 0; at < ids.length; at += MOST_TRASHED) {
-    const items = ids.slice(at, at + MOST_TRASHED).map((each) => ({ id: each }));
-    try {
-      await marfa.send((client) => client.POST('/items/trash-named', { body: { items } }));
-    } catch (error) {
-      if (at === 0) throw error;
-      const problem = error instanceof ProblemError ? error.problem : null;
-      return { ids: ids.slice(0, at), notBinned: { ids: ids.slice(at), problem } };
-    }
-  }
-  return { ids };
-}
-
-/** Moves the page to the Bin, in the first request, with whatever goes with it, and answers every item moved, for Undo. */
-export async function binPage(
-  marfa: Marfa,
-  id: string,
-  goesWith: (id: string) => Promise<string[]>,
-): Promise<Binned> {
-  return binItems(marfa, [id, ...(await goesWith(id))]);
-}
-
-function alreadyRestored(error: unknown): boolean {
-  return (
-    error instanceof RefusedError && error.status === 400 && error.code === 'invalid_transition'
-  );
-}
-
-/** Undo of Move to Bin: each item comes back alone, in the order named. An item already out of the Bin counts as restored. */
-export async function restoreItems(marfa: Marfa, ids: string[]): Promise<SavedItem[]> {
-  const restored: SavedItem[] = [];
-  for (const id of ids) {
-    try {
-      const answer = await marfa.send((client) =>
-        client.POST('/items/{id}/restore', { params: { path: { id } } }),
-      );
-      if ('item' in answer) restored.push(savedItem(answer.item));
-    } catch (error) {
-      if (!alreadyRestored(error)) throw error;
-      const { item } = await marfa.send((client) =>
-        client.GET('/items/{id}', { params: { path: { id }, query: { state: 'any' } } }),
-      );
-      restored.push(savedItem(item));
-    }
-  }
-  return restored;
 }

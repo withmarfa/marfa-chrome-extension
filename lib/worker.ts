@@ -2,7 +2,7 @@ import { pageOf } from './draft';
 import { Editor, type EditContext } from './edit';
 import {
   addHighlight,
-  binnedWith,
+  binPage,
   deleteHighlight,
   highlightOfPages,
   listHighlights,
@@ -30,8 +30,6 @@ import {
 } from './pickers';
 import type { FromTab } from './router';
 import {
-  binItems,
-  binPage,
   findPage,
   readSaved,
   saveImage,
@@ -294,21 +292,15 @@ export function answerer(session: WorkerSession, deps: WorkerDeps): Answer {
       }
       case 'bin': {
         const marfa = handled(marfaOf(session));
-        const binned = await editor.inTurn(request.id, async () => {
-          const ready = await marfa;
-          return request.rest === true
-            ? binItems(ready, await binnedWith(ready, request.id))
-            : binPage(ready, request.id, (page) => binnedWith(ready, page));
-        });
+        const taken = await editor.inTurn(request.id, async () => binPage(await marfa, request.id));
         await deps.showIcon(request.tabId, request.address, 'ready');
         void deps.paint(request.tabId);
-        return binned;
+        return taken;
       }
       case 'restore': {
         const marfa = handled(marfaOf(session));
-        const [page = ''] = request.ids;
-        const restored = await editor.inTurn(page, async () =>
-          restorePage(await marfa, request.ids),
+        const restored = await editor.inTurn(request.id, async () =>
+          restorePage(await marfa, request.id),
         );
         await deps.showIcon(request.tabId, request.address, 'saved');
         void deps.paint(request.tabId);

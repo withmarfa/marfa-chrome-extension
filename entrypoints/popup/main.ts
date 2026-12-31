@@ -15,7 +15,7 @@ import {
   type PopupDraft,
 } from '../../lib/draft';
 import type { Change, Edited } from '../../lib/edit';
-import { binnedView, passageOf } from '../../lib/highlight-list';
+import { binnedWords, passageOf } from '../../lib/highlight-list';
 import type { Highlight } from '../../lib/highlights';
 import { focusOf, pressesSave } from '../../lib/keys';
 import { LiveEdits, type LiveItem } from '../../lib/live-edit';
@@ -33,7 +33,7 @@ import {
   type Action,
   type Foot,
 } from '../../lib/refusal';
-import type { Binned, PageDraft, SavedPage } from '../../lib/save';
+import type { PageDraft, SavedPage } from '../../lib/save';
 import { savedWhen } from '../../lib/saved-when';
 import { loadSettings, saveArticleText } from '../../lib/settings';
 import { suggestTags, tagChange, withTags } from '../../lib/tags';
@@ -50,7 +50,7 @@ type Mode =
   | { kind: 'ready'; inBin: SavedPage | null; elsewhere: boolean }
   | { kind: 'saved-now' }
   | { kind: 'saved'; page: SavedPage; edits: LiveEdits }
-  | { kind: 'binned'; page: SavedPage; ids: string[] };
+  | { kind: 'binned'; page: SavedPage };
 
 const $ = <T extends Element>(selector: string, type: abstract new () => T) =>
   find(document, selector, type);
@@ -459,57 +459,30 @@ async function moveToBin(): Promise<void> {
   const page = { ...mode.page, ...mode.edits.item, ...fields };
   busy = true;
   try {
-    const binned = await ask({ kind: 'bin', tabId: tab.id, address: tab.url, id: page.id });
+    const taken = await ask({ kind: 'bin', tabId: tab.id, address: tab.url, id: page.id });
     busy = false;
-    showBinned(page, [], binned);
+    mode = { kind: 'binned', page };
+    $('[data-binned-words]', HTMLElement).textContent = binnedWords(taken);
+    problem = null;
+    renderFoot();
   } catch (error) {
     busy = false;
     await showRefusal(error, () => void moveToBin());
   }
 }
 
-function showBinned(page: SavedPage, before: string[], binned: Binned): void {
-  const { ids, words, left } = binnedView(before, binned);
-  mode = { kind: 'binned', page, ids };
-  $('[data-binned-words]', HTMLElement).textContent = words;
-  problem = left === null ? null : { ...left, retry: () => void binRest(page, ids) };
-  renderFoot();
-}
-
-/** Try Again after Move to Bin left some of the page's highlights out of the Bin. */
-async function binRest(page: SavedPage, before: string[]): Promise<void> {
+async function restore(page: SavedPage): Promise<void> {
   if (busy) return;
   busy = true;
   renderFoot();
   try {
-    const binned = await ask({
-      kind: 'bin',
-      tabId: tab.id,
-      address: tab.url,
-      id: page.id,
-      rest: true,
-    });
-    busy = false;
-    showBinned(page, before, binned);
-  } catch (error) {
-    busy = false;
-    await showRefusal(error, () => void binRest(page, before));
-  }
-}
-
-async function restore(page: SavedPage, ids: string[]): Promise<void> {
-  if (busy) return;
-  busy = true;
-  renderFoot();
-  try {
-    const restored = await ask({ kind: 'restore', tabId: tab.id, address: tab.url, ids });
-    const item = restored.find((each) => each.id === page.id);
+    const item = await ask({ kind: 'restore', tabId: tab.id, address: tab.url, id: page.id });
     await drafts.drop(tab.id);
     busy = false;
-    toSaved({ ...page, ...(item ?? {}) });
+    toSaved({ ...page, ...item });
   } catch (error) {
     busy = false;
-    await showRefusal(error, () => void restore(page, ids));
+    await showRefusal(error, () => void restore(page));
   }
 }
 
@@ -804,10 +777,10 @@ button('problem').addEventListener('click', () => {
 });
 button('bin').addEventListener('click', () => void moveToBin());
 button('undo-bin').addEventListener('click', () => {
-  if (mode.kind === 'binned') void restore(mode.page, mode.ids);
+  if (mode.kind === 'binned') void restore(mode.page);
 });
 button('restore').addEventListener('click', () => {
-  if (mode.kind === 'ready' && mode.inBin !== null) void restore(mode.inBin, [mode.inBin.id]);
+  if (mode.kind === 'ready' && mode.inBin !== null) void restore(mode.inBin);
 });
 
 document.addEventListener('keydown', (event) => {

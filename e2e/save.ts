@@ -307,10 +307,21 @@ try {
     JSON.stringify(found),
   );
 
-  const binned = await value(pages, { kind: 'bin', tabId, address: page.address, id });
+  const bin = () => value(pages, { kind: 'bin', tabId, address: page.address, id });
+  const restore = () => value(pages, { kind: 'restore', tabId, address: page.address, id });
+  await bin();
   const inBin = await value(pages, { kind: 'lookup', tabId, page: address });
-  check('Move to Bin puts the page in the Bin', inBin.state === 'binned' && binned.ids[0] === id);
-  await value(pages, { kind: 'restore', tabId, address: page.address, ids: binned.ids });
+  check('Move to Bin puts the page in the Bin', inBin.state === 'binned');
+  const binnedAgain = await bin();
+  check(
+    'Move to Bin sent again, as after a lost answer, is done',
+    binnedAgain.highlights === 0 && binnedAgain.others === 0,
+  );
+  await restore();
+  check(
+    'Restore sent again, as after a lost answer, is done',
+    (await restore()).state === 'active',
+  );
   const back = await value(pages, { kind: 'lookup', tabId, page: address });
   check('Undo brings it back', back.state === 'saved' && back.page.id === id);
 

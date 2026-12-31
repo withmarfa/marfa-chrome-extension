@@ -256,6 +256,10 @@ function stored(type: string, state = 'active') {
   });
 }
 
+function nothingBeneath() {
+  return json({ items: [{ id: ID, takes: [], count: 1 }], count: 1, digest: 'digest' });
+}
+
 const PAGE = {
   ...STORY,
   title: 'A story',
@@ -375,50 +379,24 @@ describe('the worker’s saving answers', () => {
   it('clears the tick on Move to Bin and puts it back on Undo', async () => {
     const { ask, showIcon } = connected((request) => {
       if (request.url.endsWith('/restore')) return stored('core.bookmark');
-      if (new URL(request.url).pathname === '/items') return json({ data: [], next_cursor: null });
-      return request.method === 'GET' ? stored('core.bookmark', 'trashed') : json({ ok: true });
+      if (request.url.endsWith('/trash-preview')) return nothingBeneath();
+      return json({ ok: true });
     });
     expect(await ask({ kind: 'bin', tabId: 7, address: STORY.address, id: ID })).toEqual({
-      ids: [ID],
+      highlights: 0,
+      others: 0,
     });
     expect(showIcon).toHaveBeenLastCalledWith(7, STORY.address, 'ready');
-    await ask({ kind: 'restore', tabId: 7, address: STORY.address, ids: [ID] });
+    await ask({ kind: 'restore', tabId: 7, address: STORY.address, id: ID });
     expect(showIcon).toHaveBeenLastCalledWith(7, STORY.address, 'saved');
-  });
-
-  it('moves the highlights still out of the Bin with Try Again, and not the page again', async () => {
-    const store = itemStore();
-    store.put({ id: ID, type: 'core.bookmark', state: 'trashed', properties: {} });
-    const left = '019b2f00-0000-7000-8000-0000000000a1';
-    store.put({
-      id: left,
-      type: 'core.highlight',
-      properties: { exact: 'A story' },
-      edges: {
-        'excerpt-of': {
-          data: [{ type: 'excerpt-of', from_id: left, to_id: ID }],
-          next_cursor: null,
-        },
-      },
-    });
-    const { ask } = connected(store.handler);
-    expect(
-      await ask({ kind: 'bin', tabId: 7, address: STORY.address, id: ID, rest: true }),
-    ).toEqual({ ids: [left] });
-    expect(store.items.get(left)?.state).toBe('trashed');
   });
 
   it('has the tab paint its highlights again after a save, a move to the Bin and an undo', async () => {
     const paint = vi.fn(() => Promise.resolve());
     const { ask } = connected(
       (request) => {
-        if (request.url.endsWith('/restore')) return stored('core.bookmark');
-        if (new URL(request.url).pathname === '/items' && request.method === 'GET') {
-          return json({ data: [], next_cursor: null });
-        }
-        return request.method === 'GET'
-          ? stored('core.bookmark', 'trashed')
-          : stored('core.bookmark');
+        if (request.url.endsWith('/trash-preview')) return nothingBeneath();
+        return stored('core.bookmark');
       },
       [],
       { paint },
@@ -427,7 +405,7 @@ describe('the worker’s saving answers', () => {
     expect(paint).toHaveBeenLastCalledWith(7);
     await ask({ kind: 'bin', tabId: 8, address: STORY.address, id: ID });
     expect(paint).toHaveBeenLastCalledWith(8);
-    await ask({ kind: 'restore', tabId: 9, address: STORY.address, ids: [ID] });
+    await ask({ kind: 'restore', tabId: 9, address: STORY.address, id: ID });
     expect(paint).toHaveBeenLastCalledWith(9);
   });
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Editor } from '../lib/edit';
 import {
   addHighlight,
-  binnedWith,
+  binPage,
   deleteHighlight,
   highlightOfPages,
   listHighlights,
@@ -10,9 +10,9 @@ import {
   readHighlightChange,
   readNewHighlight,
   restorePage,
+  sameHighlight,
   type NewHighlight,
 } from '../lib/highlights';
-import { binItems, binPage } from '../lib/save';
 import { DEFAULT_HIGHLIGHTS, defaultKind, type Settings } from '../lib/settings';
 import { KINDS } from '../lib/sources';
 import { typeCatalog } from '../lib/types';
@@ -300,132 +300,112 @@ describe('a highlight a page may change', () => {
   });
 });
 
-describe('the Bin, with a page’s highlights', () => {
-  function withHighlights(count: number) {
-    const set = setUp({ pageSize: 10 });
-    for (let at = 1; at <= count; at++) highlightOn(set.store, PAGE, at, at);
-    return set;
-  }
+/** What the preview names beneath the page: that many highlights, then that many comments. */
+function preview(highlights: number, { others = 0, digest = 'digest', unlisted = 0 } = {}) {
+  const takes = [
+    ...Array.from({ length: highlights }, () => 'core.highlight'),
+    ...Array.from({ length: others }, () => 'core.comment'),
+  ];
+  const count = takes.length + unlisted + 1;
+  return json({
+    items: [
+      {
+        id: PAGE,
+        takes: takes.map((type, at) => ({ id: id(at + 1), type })),
+        count,
+        ...(unlisted > 0 ? { truncated: true } : {}),
+      },
+    ],
+    count,
+    digest,
+  });
+}
 
-  it('moves the page and every highlight, 20 at a time, and Undo restores each', async () => {
-    const { store, marfa } = withHighlights(45);
-    highlightOn(store, PAGE, 46).state = 'archived';
-    const binned = await binPage(marfa, PAGE, (page) => binnedWith(marfa, page));
-    expect(binned.ids).toHaveLength(47);
-    expect(binned.notBinned).toBeUndefined();
-    expect(writes(marfa).filter((write) => write.endsWith('/trash-named'))).toHaveLength(3);
-    expect([...store.items.values()].filter((item) => item.state === 'trashed')).toHaveLength(47);
-    const restored = await restorePage(marfa, binned.ids);
-    expect(restored.map((item) => item.id)).toEqual([...binned.ids.slice(1), PAGE]);
-    expect(store.items.get(OTHER_PAGE)?.state).toBe('active');
-    expect([...store.items.values()].every((item) => item.state === 'active')).toBe(true);
+function refused(status: number, code: string, details?: object) {
+  return json({ error: { code, message: code, details } }, status);
+}
+
+/** Each request answered by the next of `answers`. */
+function answering(...answers: Response[]) {
+  return testMarfa(() => answers.shift() ?? json({ ok: true }));
+}
+
+describe('Move to Bin', () => {
+  it('trashes the page alone, only as previewed, and counts what Marfa says goes with it', async () => {
+    const marfa = answering(preview(2, { others: 1 }));
+    expect(await binPage(marfa, PAGE)).toEqual({ highlights: 2, others: 1 });
+    expect(writes(marfa)).toEqual(['POST /items/trash-preview', 'POST /items/trash']);
+    expect(await marfa.sent[1]?.json()).toEqual({ ids: [PAGE], digest: 'digest' });
   });
 
-  it('moves the rest with Try Again after a later batch failed, and Undo brings all back', async () => {
-    const { store } = withHighlights(25);
-    let fail = true;
-    const marfa = testMarfa(async (request) => {
-      const path = new URL(request.url).pathname;
-      if (path === '/items/trash-named' && fail) {
-        const { items } = (await request.clone().json()) as { items: unknown[] };
-        if (!items.some((item) => (item as { id: string }).id === PAGE)) {
-          fail = false;
-          return new Response(null, { status: 503 });
-        }
-      }
-      return store.handler(request);
+  it('counts everything together when Marfa takes more than it names', async () => {
+    const marfa = answering(preview(99, { others: 1, unlisted: 34 }));
+    expect(await binPage(marfa, PAGE)).toEqual({ highlights: 0, others: 134 });
+  });
+
+  it('previews again when what the trash would take has changed', async () => {
+    const changed = () => refused(409, 'trash_plan_changed');
+    const marfa = answering(preview(1), changed(), preview(2, { digest: 'newer' }));
+    expect(await binPage(marfa, PAGE)).toEqual({ highlights: 2, others: 0 });
+    expect(await marfa.sent[3]?.json()).toEqual({ ids: [PAGE], digest: 'newer' });
+
+    const twice = answering(preview(1), changed(), preview(2), changed());
+    await expect(binPage(twice, PAGE)).rejects.toMatchObject({ code: 'trash_plan_changed' });
+    expect(twice.sent).toHaveLength(4);
+  });
+
+  it('is done when the page is in the Bin already, as after an answer that was lost', async () => {
+    const binned = () => refused(404, 'item_not_found', { trashed: true });
+    const before = answering(binned());
+    expect(await binPage(before, PAGE)).toEqual({ highlights: 0, others: 0 });
+    expect(before.sent).toHaveLength(1);
+    expect(await binPage(answering(preview(2), binned()), PAGE)).toEqual({
+      highlights: 0,
+      others: 0,
     });
-    const first = await binPage(marfa, PAGE, (page) => binnedWith(marfa, page));
-    expect(first.ids).toHaveLength(20);
-    expect(first.notBinned?.ids).toHaveLength(6);
-    const rest = await binItems(marfa, await binnedWith(marfa, PAGE));
-    expect(rest.ids).toEqual(first.notBinned?.ids);
-    expect([...store.items.values()].filter((item) => item.state === 'active')).toEqual([
-      store.items.get(OTHER_PAGE),
-    ]);
-    await restorePage(marfa, [...first.ids, ...rest.ids]);
-    expect([...store.items.values()].every((item) => item.state === 'active')).toBe(true);
   });
 
-  it('restores, with a page found in the Bin, the highlights that went with it and none deleted before', async () => {
-    const { store, marfa } = withHighlights(25);
-    await deleteHighlight(marfa, id(25));
-    await binPage(marfa, PAGE, (page) => binnedWith(marfa, page));
-    await deleteHighlight(marfa, OTHER_PAGE);
-    const restored = await restorePage(marfa, [PAGE]);
-    expect(restored.map((item) => item.id)).toEqual([
-      ...Array.from({ length: 24 }, (_, at) => id(at + 1)),
-      PAGE,
-    ]);
-    expect(store.items.get(id(25))?.state).toBe('trashed');
-    expect(store.items.get(OTHER_PAGE)?.state).toBe('trashed');
-  });
-
-  it('brings the page back last, so Try Again after a failure still finds the rest', async () => {
-    const { store } = withHighlights(3);
-    let failOn: string | null = id(2);
-    const marfa = testMarfa((request) => {
-      if (failOn !== null && new URL(request.url).pathname === `/items/${failOn}/restore`) {
-        failOn = null;
-        return new Response(null, { status: 503 });
-      }
-      return store.handler(request);
-    });
-    const binned = await binPage(marfa, PAGE, (page) => binnedWith(marfa, page));
-    await expect(restorePage(marfa, binned.ids)).rejects.toThrow();
-    expect(store.items.get(PAGE)?.state).toBe('trashed');
-    expect(store.items.get(id(1))?.state).toBe('active');
-    const again = await restorePage(marfa, [PAGE]);
-    expect(again.map((item) => item.id)).toEqual([id(2), id(3), PAGE]);
-    expect([...store.items.values()].every((item) => item.state === 'active')).toBe(true);
-  });
-
-  it('restores every highlight in the Bin with a page Marfa trashed without a time', async () => {
-    const { store, marfa } = withHighlights(3);
-    await deleteHighlight(marfa, id(1));
-    await binPage(marfa, PAGE, (page) => binnedWith(marfa, page));
-    const page = store.items.get(PAGE);
-    if (page !== undefined) page.trashed_at = null;
-    await restorePage(marfa, [PAGE]);
-    expect([...store.items.values()].filter((item) => item.state === 'trashed')).toEqual([]);
-  });
-
-  it('restores only what it names when the page is already out of the Bin', async () => {
-    const { store, marfa } = withHighlights(2);
-    await deleteHighlight(marfa, id(1));
-    const restored = await restorePage(marfa, [PAGE, id(2)]);
-    expect(restored.map((item) => item.id)).toEqual([id(2), PAGE]);
-    expect(store.items.get(id(1))?.state).toBe('trashed');
+  it('fails for a page that is gone', async () => {
+    const marfa = answering(refused(404, 'item_not_found'));
+    await expect(binPage(marfa, PAGE)).rejects.toMatchObject({ problem: { kind: 'gone' } });
+    expect(marfa.sent).toHaveLength(1);
   });
 });
 
-describe('the Bin, when the grant can’t read highlights', () => {
+describe('Restore', () => {
+  const page = (state: string) =>
+    json({ item: { id: PAGE, type: 'core.bookmark', version: 1, state, tier: 'library' } });
+
+  it('restores the page alone, in one request', async () => {
+    const marfa = answering(page('active'));
+    expect(await restorePage(marfa, PAGE)).toMatchObject({ id: PAGE, state: 'active' });
+    expect(writes(marfa)).toEqual([`POST /items/${PAGE}/restore`]);
+  });
+
+  it('is done when the page is out of the Bin already, as after an answer that was lost', async () => {
+    const marfa = answering(refused(400, 'invalid_transition'), page('active'));
+    expect(await restorePage(marfa, PAGE)).toMatchObject({ id: PAGE, state: 'active' });
+  });
+
+  it('fails on any other refusal', async () => {
+    const marfa = answering(refused(404, 'item_not_found'));
+    await expect(restorePage(marfa, PAGE)).rejects.toMatchObject({ problem: { kind: 'gone' } });
+  });
+});
+
+describe('the same highlight again, when the grant can’t read highlights', () => {
+  const quote = { exact: 'the soil', start: 0 };
+
   for (const code of ['type_not_permitted', 'edge_type_not_permitted']) {
-    it(`moves the page and brings it back alone on ${code}`, async () => {
-      const store = itemStore();
-      store.put({ id: PAGE, type: 'core.bookmark', properties: { url: 'https://a.example/' } });
-      const marfa = testMarfa((request) =>
-        new URL(request.url).searchParams.get('type') === 'core.highlight'
-          ? json({ error: { code, message: code } }, 403)
-          : store.handler(request),
-      );
-      const binned = await binPage(marfa, PAGE, (page) => binnedWith(marfa, page));
-      expect(binned).toEqual({ ids: [PAGE] });
-      expect(store.items.get(PAGE)?.state).toBe('trashed');
-      const restored = await restorePage(marfa, [PAGE]);
-      expect(restored.map((item) => item.id)).toEqual([PAGE]);
-      expect(store.items.get(PAGE)?.state).toBe('active');
+    it(`is taken for none on ${code}`, async () => {
+      expect(await sameHighlight(answering(refused(403, code)), PAGE, quote)).toBeNull();
     });
   }
 
   it('still fails on any other refusal', async () => {
-    const { store } = setUp();
-    const marfa = testMarfa((request) =>
-      new URL(request.url).searchParams.get('type') === 'core.highlight'
-        ? json({ error: { code: 'forbidden', message: 'No.' } }, 403)
-        : store.handler(request),
-    );
-    await expect(binnedWith(marfa, PAGE)).rejects.toThrow();
+    await expect(
+      sameHighlight(answering(refused(403, 'forbidden')), PAGE, quote),
+    ).rejects.toThrow();
   });
 });
 

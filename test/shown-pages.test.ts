@@ -19,12 +19,8 @@ describe('the pages a document showed', () => {
     const shown = new ShownPages(area);
     await shown.add(TAB, 'page-1');
     expect(JSON.stringify([...area.items])).not.toContain('example.com');
-    const next = { ...TAB, document: 'another-document' };
-    await shown.add(next, 'page-2');
+    await shown.add({ ...TAB, document: 'another-document' }, 'page-2');
     expect(await shown.of(TAB)).toEqual([]);
-    // The document before may be dropped only once the next one has shown its page.
-    await shown.drop(TAB.tabId, TAB.document);
-    expect(await shown.of(next)).toEqual(['page-2']);
     await shown.drop(TAB.tabId);
     expect(area.items.size).toBe(0);
   });

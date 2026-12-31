@@ -103,8 +103,10 @@ export async function launch(
   profile: string,
   extension: string,
   args: string[] = [],
+  ignoreDefaultArgs: string[] = [],
 ): Promise<BrowserContext> {
   return chromium.launchPersistentContext(profile, {
+    ignoreDefaultArgs,
     channel: 'chromium',
     headless: process.env.MARFA_E2E_HEADED !== '1',
     viewport: { width: 1280, height: 715 },
@@ -127,6 +129,7 @@ export async function grantedThenOptional(
   folder: string,
   hosts: string[],
   args: string[] = [],
+  ignoreDefaultArgs: string[] = [],
 ): Promise<BrowserContext> {
   const extension = await extensionCopy(join(folder, 'extension'), hosts);
   const profile = join(folder, 'profile');
@@ -137,7 +140,7 @@ export async function grantedThenOptional(
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as Record<string, unknown>;
   delete manifest.host_permissions;
   await writeFile(manifestPath, JSON.stringify(manifest));
-  const context = await launch(profile, extension, args);
+  const context = await launch(profile, extension, args, ignoreDefaultArgs);
   await workerOf(context);
   return context;
 }

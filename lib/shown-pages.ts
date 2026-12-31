@@ -12,8 +12,9 @@ interface Shown {
 const MOST_SHOWN = 10;
 
 /**
- * The saved pages the worker showed the document in each tab, by item ID and never by address. Kept in
- * `chrome.storage.session`, since Chrome can stop the worker between showing a page and a change to its highlight.
+ * The saved pages the worker showed the last document in each tab to be shown any, by item ID and never by address.
+ * Kept in `chrome.storage.session`, since Chrome can stop the worker between showing a page and a change to its
+ * highlight.
  */
 export class ShownPages {
   private readonly turns = new Serial();
@@ -24,17 +25,9 @@ export class ShownPages {
     return `shown.${String(tabId)}`;
   }
 
-  private async in(tabId: number): Promise<Shown | undefined> {
-    const key = this.key(tabId);
-    return (await this.area.get(key))[key] as Shown | undefined;
-  }
-
-  async documentIn(tabId: number): Promise<string | undefined> {
-    return (await this.in(tabId))?.document;
-  }
-
   async of({ tabId, document }: FromTab): Promise<string[]> {
-    const shown = await this.in(tabId);
+    const key = this.key(tabId);
+    const shown = (await this.area.get(key))[key] as Shown | undefined;
     return shown?.document === document ? shown.pages : [];
   }
 
@@ -48,12 +41,8 @@ export class ShownPages {
     });
   }
 
-  /** Forgets what the tab was shown or, given a document, only what that one was. */
-  drop(tabId: number, document?: string): Promise<void> {
+  drop(tabId: number): Promise<void> {
     const key = this.key(tabId);
-    return this.turns.run(key, async () => {
-      if (document !== undefined && (await this.documentIn(tabId)) !== document) return;
-      await this.area.remove(key);
-    });
+    return this.turns.run(key, () => this.area.remove(key));
   }
 }

@@ -221,7 +221,13 @@ const binned: { tab: Tab; id: string }[] = [];
 
 try {
   if (SHOTS !== null) await mkdir(SHOTS, { recursive: true });
-  context = await grantedThenOptional(join(root, 'all'), [`${MARFA}/*`, '<all_urls>']);
+  // Playwright turns the back/forward cache off, and Chrome keeps it on.
+  context = await grantedThenOptional(
+    join(root, 'all'),
+    [`${MARFA}/*`, '<all_urls>'],
+    [],
+    ['--disable-back-forward-cache'],
+  );
   let worker = await workerOf(context);
   await connect(context);
   check('connects to Marfa', true);
@@ -861,7 +867,7 @@ try {
   const saidMoved = await saidAfter(() => one.page.click('#two'));
   check(
     'a note Marfa can’t be reached for after its card closed says so on the page, moved or not',
-    saidMoved === 'The highlight’s note wasn’t saved / Can’t connect to your Marfa.' &&
+    saidMoved === 'The highlight’s note may not have been saved / Can’t connect to your Marfa.' &&
       saidStayed === saidMoved,
     JSON.stringify({ saidMoved, saidStayed }),
   );
@@ -876,6 +882,38 @@ try {
     5_000,
   );
   check('a highlight deleted just before Back goes to the Bin', deleted === 'trashed', deleted);
+
+  // The saved page left for one that isn't stays in Chrome's back/forward cache, where it can't answer the worker.
+  await one.page.evaluate(() => {
+    addEventListener('pageshow', (event) => {
+      document.title = `cached: ${String(event.persisted)}`;
+    });
+  });
+  await one.page.goto(`${SITE}/unsaved`);
+  await until(
+    () => running(worker, one.tabId),
+    (yes) => yes,
+  );
+  await one.page.evaluate((words) => {
+    history.pushState(null, '', '/spa/two');
+    document.body.textContent = words;
+  }, SPA['/spa/two']);
+  const fromUnsaved = await until(
+    () => paints(one.page),
+    (all) => painted(all, 'yellow', SPA['/spa/two']),
+  );
+  await one.page.evaluate(() => {
+    history.go(-2);
+  });
+  const title = await until(
+    () => one.page.title(),
+    (each) => each.startsWith('cached'),
+  );
+  check(
+    'a page that navigates in place after a saved one went into Chrome’s cache gets its highlights',
+    painted(fromUnsaved, 'yellow', SPA['/spa/two']) && title === 'cached: true',
+    JSON.stringify({ fromUnsaved, title }),
+  );
   await one.page.close();
 
   // The settings reach the open tab.

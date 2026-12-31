@@ -63,20 +63,6 @@ export default defineBackground(() => {
 
   const tell = (tabId: number, message: ToHighlighter) =>
     browser.tabs.sendMessage(tabId, message, { frameId: 0 });
-  /** Asked by its ID, a document that navigated in place answers, and one that another replaced can't. */
-  const navigated = async (tabId: number) => {
-    const message: ToHighlighter = { kind: 'marfa-for-chrome.navigated' };
-    const documentId = await shownPages.documentIn(tabId);
-    if (documentId !== undefined) {
-      try {
-        await browser.tabs.sendMessage(tabId, message, { documentId });
-        return;
-      } catch {
-        await shownPages.drop(tabId, documentId);
-      }
-    }
-    await tell(tabId, message).catch(() => undefined);
-  };
   const runHighlighter = (tabId: number) =>
     browser.scripting.executeScript({ target: { tabId }, files: [HIGHLIGHTER_SCRIPT] });
   const registration = new Registration({
@@ -176,7 +162,7 @@ export default defineBackground(() => {
   browser.tabs.onUpdated.addListener((tabId, change, tab) => {
     if (change.url !== undefined) {
       void drafts.navigated(tabId, change.url);
-      void navigated(tabId);
+      tell(tabId, { kind: 'marfa-for-chrome.navigated' }).catch(() => undefined);
     }
     if (change.status === 'loading' || change.url !== undefined) void icons.navigated(tabId);
     if (change.status === 'complete') icons.visit(tabId, tab);

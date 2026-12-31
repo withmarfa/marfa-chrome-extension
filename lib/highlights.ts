@@ -11,7 +11,7 @@ import {
   create,
   noteFieldsOf,
   resolved,
-  restoreItems,
+  savedItem,
   type SaveContext,
   type SavedItem,
 } from './save';
@@ -127,16 +127,6 @@ function cantRead(error: unknown): boolean {
     error.status === 403 &&
     (error.code === 'type_not_permitted' || error.code === 'edge_type_not_permitted')
   );
-}
-
-/** As `listOf`, with none when the grant can't read them, so the page moves without them. */
-async function listReadable(marfa: Marfa, pageId: string, state: string): Promise<Item[]> {
-  try {
-    return await listOf(marfa, pageId, state);
-  } catch (error) {
-    if (cantRead(error)) return [];
-    throw error;
-  }
 }
 
 /** The page's highlights out of the Bin, in the page's order. */
@@ -260,18 +250,17 @@ export async function deleteHighlight(marfa: Marfa, id: string): Promise<void> {
   await marfa.send((client) => client.POST('/items/trash-named', { body: { items: [{ id }] } }));
 }
 
-/** The page's highlights out of the Bin, which go to the Bin with it. */
-export async function binnedWith(marfa: Marfa, pageId: string): Promise<string[]> {
-  return (await listReadable(marfa, pageId, 'active,archived')).map((item) => item.id);
-}
-
 /** An active highlight of the page at the same quote and place, which a highlight sent again after a lost answer finds. */
 export async function sameHighlight(
   marfa: Marfa,
   pageId: string,
   quote: Pick<Quote, 'exact' | 'start'>,
 ): Promise<string | null> {
-  const found = (await listReadable(marfa, pageId, 'active')).find((item) => {
+  const listed = await listOf(marfa, pageId, 'active').catch((error: unknown) => {
+    if (cantRead(error)) return [];
+    throw error;
+  });
+  const found = listed.find((item) => {
     const anchor = anchorOf(item.properties);
     return anchor?.exact === quote.exact && anchor.start === quote.start;
   });
@@ -279,23 +268,61 @@ export async function sameHighlight(
 }
 
 /**
- * Restores the page's highlights, then the page: those named, and those that went to the Bin with it or after it, so
- * Restore on a page found in the Bin brings them back too. A page Marfa trashed without a time takes every highlight
- * in the Bin. A page already out of the Bin takes only those named. The page comes back last, so after a failure
- * Try Again still finds it in the Bin and brings back the rest.
+ * How many highlights Marfa says went to the Bin with a page: 0 when it names none, as to a sign-in that can't read
+ * them, and `'unnumbered'` when it takes more items than it lists.
  */
-export async function restorePage(marfa: Marfa, ids: string[]): Promise<SavedItem[]> {
-  const [pageId] = ids;
-  if (pageId === undefined) return [];
-  const page = await readItem(marfa, pageId, 'any');
-  const binned = page.state === 'trashed' ? await listReadable(marfa, pageId, 'trashed') : [];
-  const since = page.trashed_at === null ? null : Date.parse(page.trashed_at);
-  const withPage = binned
-    .filter(
-      (item) => since === null || item.trashed_at === null || Date.parse(item.trashed_at) >= since,
-    )
-    .map((item) => item.id);
-  const highlights = new Set([...ids, ...withPage]);
-  highlights.delete(pageId);
-  return restoreItems(marfa, [...highlights, pageId]);
+export type HighlightsTaken = number | 'unnumbered';
+
+function highlightsTaken({ items }: components['schemas']['TrashPreview']): HighlightsTaken {
+  const [page] = items;
+  const listed = page?.takes.filter((item) => item.type === HIGHLIGHT_TYPE).length ?? 0;
+  return page?.truncated === true && listed > 0 ? 'unnumbered' : listed;
+}
+
+function refusedAs(error: unknown, status: number, code: string): error is RefusedError {
+  return error instanceof RefusedError && error.status === status && error.code === code;
+}
+
+function inBinAlready(error: unknown): boolean {
+  if (!refusedAs(error, 404, 'item_not_found')) return false;
+  const body = error.body as { error?: { details?: { trashed?: unknown } } };
+  return body.error?.details?.trashed === true;
+}
+
+/**
+ * Moves the page to the Bin, and Marfa takes its highlights with it. The trash's answer names nothing, so the count is
+ * the preview's, and its `digest` has Marfa refuse the trash if what it would take has changed since, when it is
+ * previewed once more. A page in the Bin already, as after an answer that was lost, is done.
+ */
+export async function binPage(marfa: Marfa, id: string): Promise<HighlightsTaken> {
+  for (let again = true; ; again = false) {
+    try {
+      const preview = await marfa.send((client) =>
+        client.POST('/items/trash-preview', { body: { ids: [id] } }),
+      );
+      await marfa.send((client) =>
+        client.POST('/items/trash', { body: { ids: [id], digest: preview.digest } }),
+      );
+      return highlightsTaken(preview);
+    } catch (error) {
+      if (inBinAlready(error)) return 0;
+      if (!again || !refusedAs(error, 409, 'trash_plan_changed')) throw error;
+    }
+  }
+}
+
+/**
+ * Restores the page, and Marfa brings back what went to the Bin with it. A page out of the Bin already, as after an
+ * answer that was lost, is done.
+ */
+export async function restorePage(marfa: Marfa, id: string): Promise<SavedItem> {
+  try {
+    const answer = await marfa.send((client) =>
+      client.POST('/items/{id}/restore', { params: { path: { id } } }),
+    );
+    if ('item' in answer) return savedItem(answer.item);
+  } catch (error) {
+    if (!refusedAs(error, 400, 'invalid_transition')) throw error;
+  }
+  return savedItem(await readItem(marfa, id, 'any'));
 }

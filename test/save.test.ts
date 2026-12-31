@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PageValues } from '../lib/page-values';
 import {
-  binPage,
   readSaved,
-  restoreItems,
   saveImage,
   saveLink,
   savePage,
@@ -385,24 +383,6 @@ describe('saveLink and saveImage', () => {
   });
 });
 
-describe('Move to Bin and Undo', () => {
-  it('moves the page to the Bin by name, and brings each item back alone', async () => {
-    const marfa = testMarfa(async (request) => {
-      if (request.url.endsWith('/items/trash-named')) {
-        expect(await request.json()).toEqual({ items: [{ id: ID }] });
-        return json({ ok: true });
-      }
-      return created({ id: ID, type: 'core.bookmark', tier: 'library', properties: {} }, 200);
-    });
-    expect(await binPage(marfa, ID, () => Promise.resolve([]))).toEqual({ ids: [ID] });
-    expect(await restoreItems(marfa, [ID])).toMatchObject([{ id: ID, state: 'active' }]);
-    expect(marfa.sent.map((request) => request.url.slice(MARFA.length))).toEqual([
-      '/items/trash-named',
-      `/items/${ID}/restore`,
-    ]);
-  });
-});
-
 /** One item in a Marfa that keeps it, as `POST /items`, `PATCH`, the tag endpoints and `GET` change and read it. */
 function keeper(options: { addresses: boolean; stored?: Record<string, unknown> }) {
   let held: Record<string, unknown> & { tags: string[]; version: number } = {
@@ -603,52 +583,5 @@ describe('Save on a page saved elsewhere since the popup looked', () => {
     const again = await savePage(marfa, PAGE, DRAFT, context(), new Editor());
     expect(held().version).toBe(version);
     expect(again).not.toHaveProperty('added');
-  });
-});
-
-describe('Move to Bin in parts, and Undo again', () => {
-  const others = Array.from(
-    { length: 25 },
-    (_, at) => `019b2f00-0000-7000-8000-${String(at).padStart(12, '0')}`,
-  );
-
-  it('answers the items that went to the Bin when a later request fails', async () => {
-    let requests = 0;
-    const marfa = testMarfa(() => {
-      requests++;
-      return requests === 1
-        ? json({ ok: true })
-        : json({ error: { code: 'x', message: 'No.' } }, 503);
-    });
-    const binned = await binPage(marfa, ID, () => Promise.resolve(others));
-    expect(binned.ids).toEqual([ID, ...others.slice(0, 19)]);
-    expect(binned.notBinned).toEqual({
-      ids: others.slice(19),
-      problem: { kind: 'unreachable', origin: MARFA },
-    });
-  });
-
-  it('fails when the request with the page fails, since nothing moved', async () => {
-    const marfa = testMarfa(() => json({ error: { code: 'x', message: 'No.' } }, 503));
-    await expect(binPage(marfa, ID, () => Promise.resolve(others))).rejects.toMatchObject({
-      problem: { kind: 'unreachable' },
-    });
-  });
-
-  it('counts an item already out of the Bin as restored, and carries on', async () => {
-    const [second = ''] = others;
-    const marfa = testMarfa((request) => {
-      const path = new URL(request.url).pathname;
-      if (path === `/items/${ID}/restore`) {
-        return json({ error: { code: 'invalid_transition', message: 'Not in the trash.' } }, 400);
-      }
-      const id = path.includes(second) ? second : ID;
-      return created({ id, type: 'core.bookmark', tier: 'library', properties: {} }, 200);
-    });
-    const restored = await restoreItems(marfa, [ID, second]);
-    expect(restored.map((item) => item.id)).toEqual([ID, second]);
-    expect(
-      marfa.sent.map((request) => `${request.method} ${new URL(request.url).pathname}`),
-    ).toEqual([`POST /items/${ID}/restore`, `GET /items/${ID}`, `POST /items/${second}/restore`]);
   });
 });

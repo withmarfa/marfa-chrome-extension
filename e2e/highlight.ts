@@ -1,7 +1,7 @@
 // Highlights through the built extension, into a real Marfa, from Chromium: ⌃⇧H and the menu's Highlight on pages
 // not saved yet and saved, popup Save with a selection, a long article and a page that repeats a passage, the
-// popup's list, a content script's own messages and forged ones, Move to Bin with more highlights than one request
-// moves, Undo and Restore, and a highlight Marfa refuses while its page saves. Run `pnpm build`, then
+// popup's list, a content script's own messages and forged ones, Move to Bin, Undo and Restore with a page's
+// highlights, and a highlight Marfa refuses while its page saves. Run `pnpm build`, then
 // `pnpm test:e2e:highlight` with the same settings as `pnpm test:e2e` (e2e/README.md).
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -32,6 +32,7 @@ import {
   watch,
   workerOf,
 } from './browser.ts';
+import { paints, until } from './page-parts.ts';
 
 declare const chrome: typeof browser;
 
@@ -629,7 +630,7 @@ try {
     JSON.stringify(notForPages),
   );
 
-  // Move to Bin with more highlights than Marfa moves in one request, Undo and Restore.
+  // Move to Bin, Undo and Restore, each one request for the page, with more highlights than a request could name.
   for (let n = 1; n <= 22; n++) {
     await select(long.page, { from: `Paragraph ${String(n)} begins here.` });
     const each = await selectionIn(worker, long.tabId);
@@ -654,6 +655,12 @@ try {
     list.scrollTo(0, list.scrollHeight);
   });
   await shoot(page, '09-popup-highlights');
+  const paintedRanges = (count: number) =>
+    until(
+      async () => Object.values(await paints(long.page)).flat().length,
+      (painted) => painted === count,
+    );
+  check('the page has all 24 painted', (await paintedRanges(24)) === 24);
   const height = (await page.locator('[data-popup]').boundingBox())?.height ?? 0;
   await page.click('[data-action="bin"]');
   await page.locator('[data-binned]:not([hidden])').waitFor();
@@ -669,8 +676,10 @@ try {
     'the page and every highlight are in the Bin',
     (await statesOf(worker, [longId ?? '', ...all])).every((state) => state === 'trashed'),
   );
+  check('and none stays painted', (await paintedRanges(0)) === 0);
   await page.click('[data-action="undo-bin"]');
   await saved(page);
+  check('Undo paints them again without a reload', (await paintedRanges(24)) === 24);
   check(
     'Undo brings the page and every highlight back, but not the one deleted before',
     (await statesOf(worker, [longId ?? '', ...all])).every((state) => state === 'active') &&
@@ -683,6 +692,7 @@ try {
   await page.locator('[data-in-bin]:not([hidden])').waitFor();
   await page.click('[data-action="restore"]');
   await saved(page);
+  check('Restore paints them again without a reload', (await paintedRanges(24)) === 24);
   check(
     'Restore from In the Bin brings the page and every highlight back, but not the one deleted before',
     (await statesOf(worker, [longId ?? '', ...all])).every((state) => state === 'active') &&

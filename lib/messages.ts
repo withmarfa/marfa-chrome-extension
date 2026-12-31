@@ -1,6 +1,6 @@
 import { browser } from 'wxt/browser';
 import type { Change, EditRequest, Edited } from './edit';
-import type { Highlight, NewHighlight } from './highlights';
+import type { Highlight, HighlightsTaken, NewHighlight } from './highlights';
 import type { PageAddress } from './lookup';
 import type { KindView } from './mapping';
 import type { PageRead } from './page-read';
@@ -11,7 +11,6 @@ import type { Problem } from './problems';
 import type { OnPageSettings } from './settings';
 import type { FromTab } from './router';
 import type {
-  Binned,
   FromPage,
   ImageTarget,
   LinkTarget,
@@ -56,9 +55,8 @@ export type Request =
   | { kind: 'lookup'; tabId: number; page: PageAddress }
   | { kind: 'save-page'; tabId: number; page: PageValues; draft: PageDraft }
   | { kind: 'edit-page'; edit: EditRequest }
-  /** `rest`: the page is in the Bin already; move its highlights still out of it. */
-  | { kind: 'bin'; tabId: number; address: string; id: string; rest?: true }
-  | { kind: 'restore'; tabId: number; address: string; ids: string[] }
+  | { kind: 'bin'; tabId: number; address: string; id: string }
+  | { kind: 'restore'; tabId: number; address: string; id: string }
   | { kind: 'collections'; query?: string }
   | { kind: 'new-collection'; title: string; id: string }
   | { kind: 'tags' }
@@ -84,8 +82,8 @@ export interface Answers {
   lookup: Lookup;
   'save-page': PageSaved;
   'edit-page': Edited;
-  bin: Binned;
-  restore: SavedItem[];
+  bin: HighlightsTaken;
+  restore: SavedItem;
   collections: Collection[];
   'new-collection': Collection;
   tags: TagCount[];

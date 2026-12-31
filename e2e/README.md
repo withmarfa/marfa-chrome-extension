@@ -19,7 +19,7 @@
 - finding it again by another way of writing its address, and answering the saved page when it is saved again;
 - an edit after another device changed the item, and three quick edits sent from the same old version;
 - Article text on, off and Undo, which change the same item's type and keep the title changed elsewhere;
-- Move to Bin and Undo, and Save Link;
+- Move to Bin and Undo, each also sent again as after a lost answer, and Save Link;
 - Save Image for an image on the page's own site, in a `data:` address, and on a site only the page may read; and refusing an SVG and a response that isn't an image;
 - Disconnect at the end, which revokes the app.
 
@@ -56,7 +56,7 @@
 - the popup's list, in page order;
 - a content script's own messages: its page's highlights, a change of color and of note, a delete, and a new highlight sent twice;
 - forged messages: changing or deleting another page's highlight or the page itself, adding a highlight on a page that isn't saved, naming another page in the message, and sending the popup's messages, each refused;
-- Move to Bin with 24 highlights, more than Marfa moves in one request, then Undo, then Restore from In the Bin, each leaving a highlight deleted before in the Bin;
+- Move to Bin with 24 highlights, more than a request can name, so Marfa takes them with the page, then Undo, then Restore from In the Bin, each painting them again without a reload and leaving a highlight deleted before in the Bin;
 - Marfa refusing the highlight while its page saves, from ⌃⇧H and from the popup, and Try Again;
 - Disconnect at the end, which revokes the app.
 

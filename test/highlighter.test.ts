@@ -27,9 +27,16 @@ describe('wordsForFailure', () => {
     );
   });
 
-  it('falls back to a plain failure for anything else', () => {
-    expect(wordsForFailure(new Error('port closed'))).toEqual({
+  it('falls back to a plain failure for any other refusal', () => {
+    expect(wordsForFailure(new AskError(null, false))).toEqual({
       words: 'Your Marfa didn’t save this.',
+      retry: true,
+    });
+  });
+
+  it('claims nothing of the write when no answer came', () => {
+    expect(wordsForFailure(new Error('message channel closed'))).toEqual({
+      words: 'Your Marfa didn’t answer.',
       retry: true,
     });
   });

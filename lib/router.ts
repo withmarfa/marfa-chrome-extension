@@ -7,13 +7,16 @@ export interface Sender {
   id?: string;
   url?: string;
   frameId?: number;
+  documentId?: string;
   tab?: { id?: number; url?: string };
 }
 
-/** The tab a content script's message came from, and the address of the page it is in, as Chrome gives them. */
+/** The tab a content script's message came from, and the page it is in, as Chrome gives them. */
 export interface FromTab {
   tabId: number;
   url: string;
+  /** Chrome's document ID, which stays through moves in place and changes when another loads. */
+  document: string;
 }
 
 export interface RouterDeps {
@@ -26,7 +29,7 @@ export interface RouterDeps {
 
 /**
  * Content scripts get messages of their own, none of which signs in, disconnects or hands out a token: each is about
- * the highlights of the page the script is in. `AGENTS.md` says what a new one must hold to.
+ * highlights of the page the script is in or was shown. `AGENTS.md` says what a new one must hold to.
  */
 const FROM_CONTENT_SCRIPTS: ReadonlySet<string> = new Set([
   'page-highlights',
@@ -45,9 +48,11 @@ function senderOf(
   const tabId = sender.tab?.id;
   // `sender.url` stays the address the page loaded at after `history.pushState`; the tab's is the one it shows.
   const url = sender.tab?.url ?? sender.url;
-  if (sender.frameId !== 0 || typeof tabId !== 'number' || url === undefined) return null;
+  const document = sender.documentId;
+  if (sender.frameId !== 0 || typeof tabId !== 'number') return null;
+  if (url === undefined || document === undefined) return null;
   if (!/^https?:/i.test(url) || !sameOrigin(url, sender.url)) return null;
-  return { from: 'content', tab: { tabId, url } };
+  return { from: 'content', tab: { tabId, url, document } };
 }
 
 function sameOrigin(one: string, other: string | undefined): boolean {

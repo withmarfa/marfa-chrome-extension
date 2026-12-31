@@ -1,9 +1,13 @@
 import type { PillView } from './menu-save';
 
+/** Long enough to read a problem and its hint. */
+export const PROBLEM_MS = 5_000;
+
 // Both functions run in the page with `chrome.scripting.executeScript`, which sends only a function's source, so
 // each holds everything it uses. They run in the extension's isolated world, whose globals last between
 // injections into the same document and which the page can't reach: `findTarget` leaves the element there for
-// `drawPill`, and `drawPill` its pill, each marked with the click it belongs to.
+// `drawPill`, and `drawPill` its pill, each marked with the click it belongs to. The highlighter, in the same
+// world, draws its own pills there too.
 
 /**
  * Finds what the owner right-clicked, or the selection to highlight, and answers a link's text or an image's alt

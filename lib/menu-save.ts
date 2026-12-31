@@ -2,6 +2,7 @@ import { newDraft, toSend, type Drafts, type PopupDraft } from './draft';
 import { highlightCommand, menuClick, type ClickInfo, type ClickTab, type MenuClick } from './menu';
 import type { Answer } from './messages';
 import type { PageRead } from './page-read';
+import { PROBLEM_MS } from './pill';
 import { ProblemError, type Problem } from './problems';
 import type { PageSaved } from './save';
 import { NO_SELECTION, type Selection, type Unselected } from './selection';
@@ -155,8 +156,6 @@ export async function saveFromMenu(
 const SAVED_MS = 1_500;
 /** Longer than any save, which replaces it. */
 const SAVING_MS = 60_000;
-/** Long enough to read a problem and its hint. */
-const PROBLEM_MS = 5_000;
 const TOOLBAR = 'click Marfa for Chrome in the toolbar.';
 
 function problem(words: string, hint: string | null = null): PillView {

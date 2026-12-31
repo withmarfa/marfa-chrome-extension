@@ -23,6 +23,7 @@ import {
 import { listener, type FromTab } from '../lib/router';
 import { Session } from '../lib/session';
 import { loadOnPage, loadSettings, ON_PAGE_KEYS } from '../lib/settings';
+import { ShownPages } from '../lib/shown-pages';
 import { unknownTypesIn } from '../lib/types-used';
 import { uuidv7 } from '../lib/uuid';
 import { answerer, iconFor } from '../lib/worker';
@@ -57,6 +58,7 @@ export default defineBackground(() => {
     lookUp: (address) => iconFor(session, { sync, features, unknownTypes }, address),
   });
   const drafts = new Drafts(browser.storage.session);
+  const shownPages = new ShownPages(browser.storage.session);
 
   const tell = (tabId: number, message: ToHighlighter) =>
     browser.tabs.sendMessage(tabId, message, { frameId: 0 });
@@ -175,6 +177,7 @@ export default defineBackground(() => {
   browser.tabs.onRemoved.addListener((tabId) => {
     icons.closed(tabId);
     void drafts.drop(tabId);
+    void shownPages.drop(tabId);
   });
 
   const answer = answerer(session, {
@@ -182,6 +185,7 @@ export default defineBackground(() => {
     features,
     unknownTypes,
     written: new WrittenText(browser.storage.local),
+    shownPages,
     showIcon: (tabId, address, state) => icons.show(tabId, address, state),
     paint,
     paintSamePage,

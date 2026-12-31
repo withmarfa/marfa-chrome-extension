@@ -8,7 +8,6 @@ import { AskError, type Answers, type HighlightChange, type Request } from './me
 import { OnPage } from './on-page';
 import { Painter, type PainterDeps } from './painter';
 import { PROBLEM_MS } from './pill';
-import type { Problem } from './problems';
 import type { Color, OnPageSettings } from './settings';
 
 export interface HighlighterDeps {
@@ -53,29 +52,24 @@ export function wordsForFailure(error: unknown): { words: string; retry: boolean
           retry: false,
         };
       default:
-        break;
+        return { words: 'Your Marfa didn’t save this.', retry: true };
     }
   }
-  return { words: 'Your Marfa didn’t save this.', retry: true };
+  // No reply came, as when Chrome stops the worker, so Marfa may have made the write.
+  return { words: 'Your Marfa didn’t answer.', retry: true };
 }
 
-function failedAs(error: unknown, kind: Problem['kind']): boolean {
-  return error instanceof AskError && error.problem?.kind === kind;
+function isGone(error: unknown): boolean {
+  return error instanceof AskError && error.problem?.kind === 'gone';
 }
 
-/** What the page says of a write that failed: when it wasn't made, and when no answer says whether it was. */
+/** What the page says of a write that failed. Marfa can have made it all the same, when only its answer was lost. */
 const LOST = {
-  add: ['The highlight wasn’t saved', 'The highlight may not have been saved'],
-  color: [
-    'The highlight’s color wasn’t changed',
-    'The highlight’s color may not have been changed',
-  ],
-  note: ['The highlight’s note wasn’t saved', 'The highlight’s note may not have been saved'],
-  delete: ['The highlight wasn’t deleted', 'The highlight may not have been deleted'],
-  several: [
-    'Changes to your highlights weren’t saved',
-    'Changes to your highlights may not have been saved',
-  ],
+  add: 'The highlight may not have been saved',
+  color: 'The highlight’s color may not have been changed',
+  note: 'The highlight’s note may not have been saved',
+  delete: 'The highlight may not have been deleted',
+  several: 'Changes to your highlights may not have been saved',
 } as const;
 
 type Write = Exclude<keyof typeof LOST, 'several'>;
@@ -186,7 +180,7 @@ export class Highlighter {
   private readonly gone = new Set<string>();
   private notes: { id: string; later: Later<string> } | null = null;
   /** The failed write the page last spoke of, empty for several, and until when it shows. */
-  private said = { about: '', unsure: false, until: 0 };
+  private said = { about: '', until: 0 };
   private readonly undo: (() => void)[] = [];
 
   constructor(private readonly deps: HighlighterDeps) {
@@ -762,7 +756,7 @@ export class Highlighter {
       try {
         await this.deps.ask({ kind: 'delete-highlight', id });
       } catch (error) {
-        if (!failedAs(error, 'gone')) {
+        if (!isGone(error)) {
           this.failed(id, 'delete', error, () => void this.remove(id));
           return;
         }
@@ -781,7 +775,7 @@ export class Highlighter {
   /** The card says why while it is open, with Try Again; once it has closed, the page says what was lost. */
   private failed(id: string, write: Write, error: unknown, retry: () => void): void {
     const { words, retry: again } = wordsForFailure(error);
-    if (failedAs(error, 'gone')) {
+    if (isGone(error)) {
       this.painter.remove(id);
       this.afterPaint();
     }
@@ -792,13 +786,10 @@ export class Highlighter {
   /** The page shows one message at a time, so one that replaces another still showing speaks for both. */
   private sayLost(id: string, write: Write, error: unknown): void {
     const now = this.deps.now();
-    const showing = now < this.said.until;
     const about = `${write} ${id}`;
-    const several = showing && this.said.about !== about;
-    const unsure = failedAs(error, 'unreachable') || (showing && this.said.unsure);
-    this.said = { about: several ? '' : about, unsure, until: now + PROBLEM_MS };
-    const [notMade, unknown] = LOST[several ? 'several' : write];
-    this.deps.sayOnPage(unsure ? unknown : notMade, wordsForFailure(error).words);
+    const several = now < this.said.until && this.said.about !== about;
+    this.said = { about: several ? '' : about, until: now + PROBLEM_MS };
+    this.deps.sayOnPage(LOST[several ? 'several' : write], wordsForFailure(error).words);
   }
 }
 

@@ -364,19 +364,20 @@ describe('a write that lands or fails once its card has closed', () => {
   });
 
   it.each([
-    ['refuses', new AskError(null, false), 'Your Marfa didn’t save this.'],
+    ['Marfa refuses the note', new AskError(null, false), 'Your Marfa didn’t save this.'],
     [
-      'has ended the sign-in',
+      'the sign-in has ended',
       new AskError(null, true),
       'Sign in to your Marfa again from the toolbar button.',
     ],
-  ])('says a note wasn’t saved when Marfa %s', async (_, error, why) => {
+    ['Chrome stops the worker', new Error('message channel closed'), 'Your Marfa didn’t answer.'],
+  ])('says why when %s', async (_, error, why) => {
     const { inside } = await started([highlight('h1', PAPERWORK)]);
     cardFor(inside, 'h1').note('Read by the sea');
     inside.closeCard();
     await vi.advanceTimersByTimeAsync(0);
     await answer('change-highlight', error);
-    expect(said).toEqual([['The highlight’s note wasn’t saved', why]]);
+    expect(said).toEqual([['The highlight’s note may not have been saved', why]]);
   });
 
   it('says a color, then a delete, may not have been made, and nothing while the card is open', async () => {
@@ -399,34 +400,30 @@ describe('a write that lands or fails once its card has closed', () => {
     ]);
   });
 
-  it.each([
-    ['may not have been', UNREACHABLE, new AskError(null, false)],
-    ['weren’t', new AskError(null, false), new AskError(null, false)],
-  ])(
-    'says both %s saved when a second fails while the first still shows',
-    async (words, ...errors) => {
-      const { inside } = await started([highlight('h1', PAPERWORK)]);
-      const card = cardFor(inside, 'h1');
-      card.color('pink');
-      card.note('Read by the sea');
-      inside.closeCard();
-      for (const error of errors) {
-        await vi.advanceTimersByTimeAsync(0);
-        await answer('change-highlight', error);
-      }
-      expect(said).toHaveLength(2);
-      expect(said[1]?.[0]).toBe(`Changes to your highlights ${words} saved`);
-    },
-  );
+  it('speaks for both when a second fails while the first still shows', async () => {
+    const { inside } = await started([highlight('h1', PAPERWORK)]);
+    const card = cardFor(inside, 'h1');
+    card.color('pink');
+    card.note('Read by the sea');
+    inside.closeCard();
+    await vi.advanceTimersByTimeAsync(0);
+    await answer('change-highlight', UNREACHABLE);
+    await vi.advanceTimersByTimeAsync(0);
+    await answer('change-highlight', UNREACHABLE);
+    expect(said).toHaveLength(2);
+    expect(said[1]).toEqual(['Changes to your highlights may not have been saved', WHY]);
+  });
 
-  it('says a new highlight wasn’t saved, once, and drops the note written on it', async () => {
+  it('speaks of a new highlight once, and drops the note written on it', async () => {
     const page = await started();
     barFor(page.inside, PAPERWORK).color('blue');
     await vi.advanceTimersByTimeAsync(0);
     cardFor(page.inside, 'made-1').note('Read by the sea');
     move(page);
     await answer('add-highlight', new AskError(null, false));
-    expect(said).toEqual([['The highlight wasn’t saved', 'Your Marfa didn’t save this.']]);
+    expect(said).toEqual([
+      ['The highlight may not have been saved', 'Your Marfa didn’t save this.'],
+    ]);
     expect(sent('change-highlight')).toEqual([]);
   });
 

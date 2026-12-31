@@ -143,8 +143,9 @@ export async function grantedThenOptional(
 }
 
 /**
- * A Marfa's old address on this computer: it passes on what it is asked, and Marfa names the address it signs in
- * at now. `asked` holds each request.
+ * A Marfa's old address on this computer. It passes on each request without its token or body, so Marfa names
+ * the address it signs in at now and refuses the rest, as it does once a move ends the tokens. `asked` holds
+ * each request.
  */
 export async function oldAddress(): Promise<{ server: Server; origin: string; asked: string[] }> {
   const asked: string[] = [];

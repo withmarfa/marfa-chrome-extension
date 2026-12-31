@@ -2,8 +2,9 @@
 // as an owner type after Allow in Marfa, at the address the Marfa moved to, approved on Marfa's own page; a
 // highlight from the bar; Marfa's address blocked while connected, with the popup, the menu, the bar and the
 // card each saying so and recovering; and Chrome started again, still signed in, with the highlight painted and
-// the toolbar tick back. Chrome reaches Marfa through a proxy here that can refuse Marfa's address. Run `pnpm build`, then `pnpm test:e2e:flows` with
-// the same settings as `pnpm test:e2e` and `MARFA_E2E_ADMIN_KEY` (e2e/README.md).
+// the toolbar tick back. Chrome reaches Marfa through a proxy here that can refuse Marfa's address. Run
+// `pnpm build`, then `pnpm test:e2e:flows` with the same settings as `pnpm test:e2e` and `MARFA_E2E_ADMIN_KEY`
+// (e2e/README.md).
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { connect as dial, type Socket } from 'node:net';
@@ -107,6 +108,7 @@ proxy.on('connect', (request, client: Socket, head: Buffer) => {
   });
   upstream.on('error', () => client.destroy());
   client.on('error', () => upstream.destroy());
+  client.on('close', () => upstream.destroy());
   if (host === MARFA_HOST) {
     marfaTunnels.add(client);
     client.on('close', () => marfaTunnels.delete(client));

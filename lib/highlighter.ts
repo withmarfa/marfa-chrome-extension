@@ -173,6 +173,8 @@ export class Highlighter {
   private readonly writes = new Map<string, Promise<void>>();
   /** What ends each request still unanswered. */
   private readonly unanswered = new Set<(error: Error) => void>();
+  /** Those of them there were as the page was last left. */
+  private leftWith: ((error: Error) => void)[] = [];
   /** Highlights added here, with the first load that lists them: one sent before Marfa answered may not. */
   private readonly added = new Map<string, number>();
   /**
@@ -268,15 +270,18 @@ export class Highlighter {
     return Promise.race([this.deps.ask(request), ended]).finally(() => this.unanswered.delete(end));
   }
 
+  private pageHidden(): void {
+    this.leftWith = [...this.unanswered];
+  }
+
   /**
    * Chrome never settles a message still unanswered when its page goes into the back/forward cache. A write isn't
-   * sent again: the owner may have changed the highlight in another document since. Reading the highlights again
-   * makes this the document the worker last showed a page, which a card's write after a move needs.
+   * sent again: the owner may have changed the highlight in another document since. Chrome fires `visibilitychange`
+   * first, so a read it started is under way by now.
    */
   private pageShown({ persisted }: Pick<PageTransitionEvent, 'persisted'>): void {
     if (!persisted) return;
-    for (const end of this.unanswered) end(new Error('No answer'));
-    this.refresh();
+    for (const end of this.leftWith) end(new Error('No answer'));
   }
 
   private async load(): Promise<void> {
@@ -513,6 +518,9 @@ export class Highlighter {
     });
     on('resize', () => {
       this.schedule();
+    });
+    on('pagehide', () => {
+      this.pageHidden();
     });
     on('pageshow', (event) => {
       this.pageShown(event);

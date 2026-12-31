@@ -145,7 +145,9 @@ async function pageAt(
   selection = false,
 ): Promise<{ page: SavedPage; values: PageValues } | null> {
   const read = await readPage(tab.tabId, { article: false, selection });
-  if (!read.readable || pageOf(read.page.address) !== pageOf(tab.url)) return null;
+  // Access to the tab can have ended since its page was read, which says nothing of whether the page is saved.
+  if (!read.readable) throw new NotThisPageError();
+  if (pageOf(read.page.address) !== pageOf(tab.url)) return null;
   const canonical = URL.canParse(read.page.canonical ?? '')
     ? acceptCanonical(read.page.canonical, tab.url)
     : null;
@@ -204,17 +206,12 @@ export function answerer(session: WorkerSession, deps: WorkerDeps): Answer {
   };
   /**
    * A content script's change or delete, made only to a highlight Marfa holds as one of a page its document was
-   * shown, which the tab may have left in place since. Chrome can bring a document back from its back/forward cache
-   * after another took its place in `shownPages`: then only the page it is in now counts.
+   * shown, which the tab may have left in place since.
    */
   const ownHighlight = async (tab: FromTab | undefined, id: string) => {
     if (tab === undefined || typeof id !== 'string' || !isItemId(id)) throw new NotThisPageError();
-    let pages = await deps.shownPages.of(tab);
-    if (pages.length === 0) {
-      const { at } = await savedPageAt(tab);
-      if (at === null) throw new NotThisPageError();
-      pages = [at.page.id];
-    }
+    const pages = await deps.shownPages.of(tab);
+    if (pages.length === 0) throw new NotThisPageError();
     const marfa = await marfaOf(session);
     return { marfa, held: await highlightOfPages(marfa, id, pages) };
   };

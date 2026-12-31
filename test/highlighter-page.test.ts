@@ -30,6 +30,7 @@ interface Inside {
   offerBar(): void;
   openCard(id: string, line: DOMRect, x: number, focusNote: boolean): void;
   closeCard(): void;
+  pageHidden(): void;
   pageShown(event: Pick<PageTransitionEvent, 'persisted'>): void;
 }
 
@@ -452,6 +453,9 @@ describe('a write that lands or fails once its card has closed', () => {
 
 describe('back from Chrome’s back/forward cache, which drops the answers a page waits for', () => {
   const back = async ({ inside }: { inside: Inside }, persisted = true) => {
+    inside.pageHidden();
+    // Chrome fires this before `pageshow`.
+    document.dispatchEvent(new Event('visibilitychange'));
     inside.pageShown({ persisted });
     await vi.advanceTimersByTimeAsync(0);
   };
@@ -461,14 +465,13 @@ describe('back from Chrome’s back/forward cache, which drops the answers a pag
     await vi.advanceTimersByTimeAsync(0);
   };
 
-  it('speaks of the note left unanswered, reads the highlights again and sends the next note', async () => {
+  it('speaks of the note left unanswered and sends the next note', async () => {
     const page = await started([highlight('h1', PAPERWORK)]);
     await noteOn(page, 'Read by the sea');
     await back(page);
     expect(said).toEqual([
       ['The highlight’s note may not have been saved', 'Your Marfa didn’t answer.'],
     ]);
-    expect(sent('page-highlights')).toHaveLength(1);
     expect(sent('change-highlight')).toHaveLength(1);
     await noteOn(page, 'Read on the train');
     expect(sent('change-highlight').at(-1)).toEqual({
@@ -478,22 +481,13 @@ describe('back from Chrome’s back/forward cache, which drops the answers a pag
     });
   });
 
-  it('reads the highlights again, without words, when only reading them was left unanswered', async () => {
-    const page = highlighter();
-    void page.highlighter.start();
-    await back(page);
-    const read = { settings: settings(), saved: true };
-    await answer('page-highlights', { ...read, highlights: [] });
-    await answer('page-highlights', { ...read, highlights: [highlight('h1', PAPERWORK)] });
-    expect(painted()).toBe(1);
-    expect(said).toEqual([]);
-  });
-
-  it('reads the highlights again with nothing unanswered, so the worker knows the document again', async () => {
+  it('keeps the read of the highlights that being shown again starts', async () => {
     const page = await started();
+    await vi.advanceTimersByTimeAsync(31_000);
     await back(page);
-    expect(sent('page-highlights')).toHaveLength(1);
-    expect(said).toEqual([]);
+    const highlights = [highlight('h1', PAPERWORK)];
+    await answer('page-highlights', { settings: settings(), saved: true, highlights });
+    expect(painted()).toBe(1);
   });
 
   it('does nothing on a page not from the cache, or for an event the page made', async () => {
@@ -502,7 +496,6 @@ describe('back from Chrome’s back/forward cache, which drops the answers a pag
     await back(page, false);
     window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
     await vi.advanceTimersByTimeAsync(0);
-    expect(sent('page-highlights')).toHaveLength(0);
     expect(said).toEqual([]);
   });
 });

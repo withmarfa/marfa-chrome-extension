@@ -638,6 +638,12 @@ describe('what a content script may ask', () => {
     });
   });
 
+  it('refuses to say whether a page it can no longer read is saved', async () => {
+    const readPage = () => Promise.resolve({ readable: false as const });
+    const { ask } = onPage({ more: { readPage } });
+    await expect(ask({ kind: 'page-highlights' }, TAB)).rejects.toThrow();
+  });
+
   it('answers nothing for a tab that has gone to another page since it asked', async () => {
     const { ask, sent } = onPage({ address: 'https://example.com/next' });
     expect(await ask({ kind: 'page-highlights' }, TAB)).toEqual({
@@ -697,6 +703,7 @@ describe('what a content script may ask', () => {
 
   it('refuses to change or delete another page’s highlight, or the page itself', async () => {
     const { ask, theirs, writes } = onPage();
+    await ask({ kind: 'page-highlights' }, TAB);
     const change = { field: 'note' as const, note: 'Mine now' };
     for (const target of [theirs.id, OTHER, ID]) {
       await expect(ask({ kind: 'change-highlight', id: target, change }, TAB)).rejects.toThrow();
@@ -707,6 +714,7 @@ describe('what a content script may ask', () => {
 
   it('changes and deletes a highlight of the page the tab shows', async () => {
     const { ask, store, ours } = onPage();
+    await ask({ kind: 'page-highlights' }, TAB);
     const change = { field: 'color' as const, color: 'pink' as const };
     expect(await ask({ kind: 'change-highlight', id: ours.id, change }, TAB)).toEqual({
       version: 2,

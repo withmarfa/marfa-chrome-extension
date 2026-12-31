@@ -102,13 +102,13 @@ async function marfa(
 ): Promise<unknown> {
   return worker.evaluate(
     async ({ marfa, method, path, body }) => {
-      const { tokens } = await chrome.storage.local.get<{ tokens: { accessToken: string } }>(
+      const { tokens } = await chrome.storage.local.get<{ tokens: { access_token: string } }>(
         'tokens',
       );
       const response = await fetch(`${marfa}${path}`, {
         method,
         headers: {
-          Authorization: `Bearer ${tokens.accessToken}`,
+          Authorization: `Bearer ${tokens.access_token}`,
           'Content-Type': 'application/json',
         },
         body: body === undefined ? undefined : JSON.stringify(body),

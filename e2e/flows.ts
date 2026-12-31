@@ -1,8 +1,8 @@
 // The owner's flows from end to end, through the built extension, into a real Marfa, from Chromium: Page saved
-// as an owner type after Allow in Marfa, approved on Marfa's own page; a highlight from the bar; Marfa's address
-// blocked while connected, with the popup, the menu, the bar and the card each saying so and recovering; and
-// Chrome started again, still signed in, with the highlight painted and the toolbar tick back. Chrome reaches
-// Marfa through a proxy here that can refuse Marfa's address. Run `pnpm build`, then `pnpm test:e2e:flows` with
+// as an owner type after Allow in Marfa, at the address the Marfa moved to, approved on Marfa's own page; a
+// highlight from the bar; Marfa's address blocked while connected, with the popup, the menu, the bar and the
+// card each saying so and recovering; and Chrome started again, still signed in, with the highlight painted and
+// the toolbar tick back. Chrome reaches Marfa through a proxy here that can refuse Marfa's address. Run `pnpm build`, then `pnpm test:e2e:flows` with
 // the same settings as `pnpm test:e2e` and `MARFA_E2E_ADMIN_KEY` (e2e/README.md).
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -17,12 +17,14 @@ import {
   check,
   clearPill,
   click,
+  connectedAt,
   grantedThenOptional,
   itemOf,
   launch,
   listen,
   made,
   MARFA,
+  oldAddress,
   openPage,
   pill,
   popup,
@@ -118,6 +120,7 @@ function block(on: boolean): void {
   if (on) for (const tunnel of marfaTunnels) tunnel.destroy();
 }
 
+const old = await oldAddress();
 const root = await mkdtemp(join(tmpdir(), 'marfa-chrome-e2e-flows-'));
 let context: BrowserContext | undefined;
 const posted = new Set<string>();
@@ -172,6 +175,18 @@ try {
     'choosing a type the app can’t write yet says so, with Allow in Marfa',
     (await settings.locator('[data-kind-page]').innerText()).includes('Can’t save Reading yet'),
   );
+  await connectedAt(worker, old.origin, 'connected');
+  await allow.click();
+  const kindNote = settings.locator('[data-kind-note]:not(:empty)');
+  await kindNote.waitFor({ timeout: 20_000 });
+  const movedNote = await kindNote.innerText();
+  check(
+    'when the Marfa moved, Allow in Marfa names its new address first',
+    movedNote ===
+      `Your Marfa signs in at ${new URL(MARFA).host}. Click Allow in Marfa to let Marfa for Chrome reach it.`,
+    movedNote,
+  );
+  await allow.waitFor();
   const offered = await approve(context, () => allow.click());
   check(
     'Allow in Marfa opens Marfa’s own page, which asks for Reading',
@@ -368,6 +383,7 @@ try {
   }
   await purge([...posted]);
   site.close();
+  old.server.close();
   proxy.close();
   await rm(root, { recursive: true, force: true });
   report();

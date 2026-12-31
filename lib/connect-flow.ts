@@ -62,7 +62,7 @@ export async function connect(text: string, deps: FlowDeps): Promise<Outcome> {
   return signIn({ purpose: 'connect', origin: parsed.origin }, deps);
 }
 
-/** What a page says when the sign-in `button` starts stopped, and that the connection `kept` is as it was. */
+/** What a page says once the sign-in that `button` starts has stopped: why, and that `kept` is as it was. */
 export function wordsAfter(
   outcome: Exclude<Outcome, { kind: 'connected' }>,
   button: string,

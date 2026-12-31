@@ -1,7 +1,7 @@
 import type { components } from '@withmarfa/client';
 
 /**
- * `GET /types` from a test Marfa at 0.0.190, without `description` and `guidance`: the `core.` and `system.`
+ * `GET /types` from a test Marfa at 0.0.195, without `description` and `guidance`: the `core.` and `system.`
  * types it ships, each listed with the fields it inherits, and a plugin's `rss.` types, with only their own.
  */
 export const SHIPPED: components['schemas']['ListedType'][] = [
@@ -1110,7 +1110,7 @@ export const SHIPPED: components['schemas']['ListedType'][] = [
       created_by: null,
     },
     creatable: true,
-    revision: '7c7fd565b80bda984cf1733d95b5331f5c2eb50abd7198b025d3f7f30db1b62c',
+    revision: '92ea9227c63c4467255423f2aafd288e8909370889bd07fe7d9a26e6ed7d3a63',
   },
   {
     id: 'core.media',
@@ -2266,7 +2266,7 @@ export const SHIPPED: components['schemas']['ListedType'][] = [
       created_by: null,
     },
     creatable: true,
-    revision: '50e40997eb98beca8e2d0a6e53e30bbc3689020ab670d2b01192003d61fc63bf',
+    revision: '93048c4096662009276c12b723cd241fe584e11e9566c2c89313853d4efb530a',
   },
   {
     id: 'rss.entry',

@@ -270,10 +270,11 @@ export class Highlighter {
 
   /**
    * Chrome never settles a message still unanswered when its page goes into the back/forward cache. A write isn't
-   * sent again: the owner may have changed the highlight in another document since.
+   * sent again: the owner may have changed the highlight in another document since. Reading the highlights again
+   * makes this the document the worker last showed a page, which a card's write after a move needs.
    */
   private pageShown({ persisted }: Pick<PageTransitionEvent, 'persisted'>): void {
-    if (!persisted || this.unanswered.size === 0) return;
+    if (!persisted) return;
     for (const end of this.unanswered) end(new Error('No answer'));
     this.refresh();
   }
@@ -520,17 +521,15 @@ export class Highlighter {
       if (this.ui.barChoosing && doc.getSelection()?.isCollapsed !== false) this.hideBar();
     };
     doc.addEventListener('selectionchange', selectionChanged, { passive: true });
-    let read: number | undefined;
     const visibility = () => {
-      if (doc.visibilityState !== 'visible' || this.deps.now() - this.loadedAt <= FRESH_MS) return;
-      // After `pageshow`, which Chrome fires next on a page from its cache, and which would end this read.
-      read = window.setTimeout(() => void this.load(), 0);
+      if (doc.visibilityState === 'visible' && this.deps.now() - this.loadedAt > FRESH_MS) {
+        void this.load();
+      }
     };
     doc.addEventListener('visibilitychange', visibility, { passive: true });
     this.undo.push(() => {
       doc.removeEventListener('selectionchange', selectionChanged);
       doc.removeEventListener('visibilitychange', visibility);
-      clearTimeout(read);
     });
   }
 

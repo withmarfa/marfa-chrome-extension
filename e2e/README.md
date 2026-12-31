@@ -74,7 +74,7 @@
 - a page whose CSS fights back and shows its own popover in the top layer, a page that renders its text again, a page that adds its text late, and a page that navigates in place, changing first and rendering the new page late;
 - a page that navigates in place after the saved page before it went into Chrome's back/forward cache, which Playwright turns off unless told not to;
 - a note, a color and Delete made in a card as its page navigates in place, which reach the highlight it left, and a note Marfa can't be reached for after its card closed, which the page says may not have been saved;
-- a note still unanswered as a link leaves its page: after Back brings the page from the back/forward cache, the page says the note may not have been saved, its card shows the note Marfa holds, and the next note reaches Marfa;
+- a note still unanswered as a link leaves its page for another saved one: after Back brings the page from the back/forward cache, the page says the note may not have been saved, its card shows the note Marfa holds, and the next note, typed just before the same link, reaches Marfa;
 - the Highlights settings reaching an open tab without a reload, Add Note opening the card with highlights not shown, and the registration following the switches and access to all sites, turned off and on again;
 - an unreachable Marfa when the page loads, with nothing drawn;
 - without access to all sites, nothing painted until the toolbar button looks the page up, or ⌃⇧H runs the highlighter;

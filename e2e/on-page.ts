@@ -916,7 +916,7 @@ try {
   );
   await one.page.close();
 
-  // Left through a link with a note Marfa hasn't answered, the page never gets the answer, even after Back.
+  // Left through a link to another saved page with a note Marfa hasn't answered, the page never gets the answer.
   const leaving = await tabOf(context, worker, '/spa/two');
   const onTwo = (await highlightsOf(opener, twoSaved.id))[0]?.id ?? '';
   const noteOnTwo = async (words: string) => {
@@ -942,30 +942,47 @@ try {
     addEventListener('pageshow', (event) => {
       document.title = `cached: ${String(event.persisted)}`;
     });
-    const link = Object.assign(document.createElement('a'), { id: 'away', href: '/unsaved' });
+    const link = Object.assign(document.createElement('a'), { id: 'away', href: '/article' });
     link.textContent = 'Away';
     document.querySelector('nav')?.append(link);
   });
   await cutOff(worker, 'answers');
   await noteOnTwo('Left by a link');
-  await leaving.page.click('#away');
-  await leaving.page.waitForURL(`${SITE}/unsaved`);
+  const follow = async () => {
+    await leaving.page.click('#away');
+    await leaving.page.waitForURL(`${SITE}/article`);
+  };
+  const awayUntilPainted = async () => {
+    await follow();
+    await until(
+      () => paints(leaving.page),
+      (all) => !painted(all, 'yellow', SPA['/spa/two']) && Object.values(all).flat().length > 0,
+    );
+  };
+  await awayUntilPainted();
   const reached = await reaches('Left by a link');
   await cutOff(worker, 'none');
-  await leaving.page.evaluate(() => {
-    history.back();
-  });
-  const cached = await until(
-    () => leaving.page.title(),
-    (each) => each.startsWith('cached'),
-  );
+  const back = async () => {
+    await leaving.page.evaluate(() => {
+      history.back();
+    });
+    return until(
+      () => leaving.page.title(),
+      (each) => each.startsWith('cached'),
+    );
+  };
+  const cached = await back();
   const saidBack = await readPill(leaving.page);
   await clearPill(leaving.page);
+  // Away and back with nothing unanswered, so the worker last showed a page to another document.
+  await awayUntilPainted();
+  await back();
+  await pause(1_000);
   const shown = await noteOnTwo('Written after Back');
-  await leaving.page.keyboard.press('Escape');
+  await follow();
   const next = await reaches('Written after Back');
   check(
-    'a note unanswered as a link left the page: after Back the page says so and shows Marfa’s, and the next saves',
+    'a note unanswered as a link left the page: after Back the page says so and shows Marfa’s, and the next, typed just before the link, saves',
     cached === 'cached: true' &&
       saidBack === 'The highlight’s note may not have been saved / Your Marfa didn’t answer.' &&
       shown === 'Left by a link' &&

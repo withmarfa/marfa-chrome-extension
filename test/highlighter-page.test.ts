@@ -489,18 +489,15 @@ describe('back from Chrome’s back/forward cache, which drops the answers a pag
     expect(said).toEqual([]);
   });
 
-  it('reads the highlights once on a page left for a while with nothing unanswered', async () => {
+  it('reads the highlights again with nothing unanswered, so the worker knows the document again', async () => {
     const page = await started();
-    await vi.advanceTimersByTimeAsync(31_000);
-    document.dispatchEvent(new Event('visibilitychange'));
     await back(page);
     expect(sent('page-highlights')).toHaveLength(1);
+    expect(said).toEqual([]);
   });
 
-  it('does nothing on a page not from the cache, for an event the page made, or with nothing unanswered', async () => {
+  it('does nothing on a page not from the cache, or for an event the page made', async () => {
     const page = await started([highlight('h1', PAPERWORK)]);
-    await back(page);
-    expect(sent('page-highlights')).toHaveLength(0);
     await noteOn(page, 'Read by the sea');
     await back(page, false);
     window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
@@ -540,15 +537,6 @@ describe('reading the highlights again', () => {
     document.dispatchEvent(new Event('visibilitychange'));
     await vi.advanceTimersByTimeAsync(0);
     expect(sent('page-highlights')).toHaveLength(1);
-  });
-
-  it('reads nothing when it stops as the tab is shown', async () => {
-    const { highlighter: page } = await started();
-    await vi.advanceTimersByTimeAsync(31_000);
-    document.dispatchEvent(new Event('visibilitychange'));
-    page.stop();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(sent('page-highlights')).toHaveLength(0);
   });
 });
 

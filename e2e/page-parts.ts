@@ -342,8 +342,14 @@ export async function setHighlights(
   }, change);
 }
 
-/** Cuts the worker off from Marfa: for writes alone, or for everything. */
-export async function cutOff(worker: Worker, mode: 'none' | 'writes' | 'all'): Promise<void> {
+/**
+ * Cuts the worker off from Marfa: for writes alone, or for everything. With `answers`, a write reaches Marfa and its
+ * answer waits for the next mode.
+ */
+export async function cutOff(
+  worker: Worker,
+  mode: 'none' | 'writes' | 'answers' | 'all',
+): Promise<void> {
   await worker.evaluate(
     ({ marfa, mode }) => {
       const scope = globalThis as unknown as { cut?: string };
@@ -353,7 +359,12 @@ export async function cutOff(worker: Worker, mode: 'none' | 'writes' | 'all'): P
           const request = input instanceof Request ? input : new Request(input, init);
           const cut = scope.cut === 'all' || (scope.cut === 'writes' && request.method !== 'GET');
           if (cut && request.url.startsWith(marfa)) throw new TypeError('Failed to fetch');
-          return original(input, init);
+          const write = request.method !== 'GET';
+          const response = await original(input, init);
+          while (write && scope.cut === 'answers') {
+            await new Promise((resolve) => setTimeout(resolve, 50));
+          }
+          return response;
         };
       }
       scope.cut = mode;

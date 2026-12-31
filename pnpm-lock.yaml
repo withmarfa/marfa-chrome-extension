@@ -189,8 +189,8 @@ importers:
   .:
     dependencies:
       '@withmarfa/client':
-        specifier: 0.0.190
-        version: 0.0.190
+        specifier: 0.0.195
+        version: 0.0.195
       approx-string-match:
         specifier: 2.0.3
         version: 2.0.3
@@ -598,8 +598,8 @@ packages:
   '@webext-core/match-patterns@2.0.1':
     resolution: {integrity: sha512-DOOy3t2zh66zjwF0Vuz2M5VI/LajDXT4wBGLhS4XisXQeGaF9rZh32dj3sp3bHYFNIBOX3f/19INz0k1zhKrFQ==}
 
-  '@withmarfa/client@0.0.190':
-    resolution: {integrity: sha512-7WoRKd83LQOa+KZoPzDCzgu7DJ/jmAVn4yVs/XTpjS+UQb/qFcI8DGfNs5Ijx5ONZG2mFO+rWTA29fWMQuREng==}
+  '@withmarfa/client@0.0.195':
+    resolution: {integrity: sha512-AD7DIL9hlwtSvBlMqAqqk9bbzfJ190CJ6MFs0YwWvIs2wpN2UewHYyor4AALngr4zC/UtpkLTZHuadmQ7mKKSA==}
 
   '@wxt-dev/browser@0.3.10':
     resolution: {integrity: sha512-/FAqC1IlelJ7O4hLp0rMh+Kvv68y+7Zya3VckWdAGV2f2N4p+uPWlQW4Gmi4T6JYV5Ue/Yz6tE00zWqXuf7MSQ==}
@@ -1946,7 +1946,7 @@ snapshots:
 
   '@webext-core/match-patterns@2.0.1': {}
 
-  '@withmarfa/client@0.0.190':
+  '@withmarfa/client@0.0.195':
     dependencies:
       openapi-fetch: 0.17.0
 

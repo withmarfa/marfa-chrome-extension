@@ -16,11 +16,14 @@ describe('a highlight in the popup’s list', () => {
 
 describe('what Move to Bin shows', () => {
   it.each([
-    [0, 'Moved to the bin.'],
-    [1, 'Moved to the bin, with 1 highlight.'],
-    [24, 'Moved to the bin, with 24 highlights.'],
-    ['unnumbered', 'Moved to the bin, with its highlights.'],
-  ] as const)('says what went with the page: %s', (highlights, words) => {
-    expect(binnedWords(highlights)).toBe(words);
+    [0, 0, 'Moved to the bin.'],
+    [1, 0, 'Moved to the bin, with 1 highlight.'],
+    [2, 0, 'Moved to the bin, with 2 highlights.'],
+    [2, 1, 'Moved to the bin, with 2 highlights and 1 other item.'],
+    [1, 3, 'Moved to the bin, with 1 highlight and 3 other items.'],
+    [0, 1, 'Moved to the bin, with 1 other item.'],
+    [0, 134, 'Moved to the bin, with 134 other items.'],
+  ])('says what went with the page: %i highlights, %i others', (highlights, others, words) => {
+    expect(binnedWords({ highlights, others })).toBe(words);
   });
 });

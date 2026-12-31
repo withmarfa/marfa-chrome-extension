@@ -300,19 +300,23 @@ describe('a highlight a page may change', () => {
   });
 });
 
-/** What the preview names beneath the page: that many highlights, then a comment. */
-function preview(highlights: number, digest = 'digest', truncated = false) {
-  const takes = [...Array.from({ length: highlights }, () => 'core.highlight'), 'core.comment'];
+/** What the preview names beneath the page: that many highlights, then that many comments. */
+function preview(highlights: number, { others = 0, digest = 'digest', unlisted = 0 } = {}) {
+  const takes = [
+    ...Array.from({ length: highlights }, () => 'core.highlight'),
+    ...Array.from({ length: others }, () => 'core.comment'),
+  ];
+  const count = takes.length + unlisted + 1;
   return json({
     items: [
       {
         id: PAGE,
         takes: takes.map((type, at) => ({ id: id(at + 1), type })),
-        count: takes.length + 1,
-        ...(truncated ? { truncated } : {}),
+        count,
+        ...(unlisted > 0 ? { truncated: true } : {}),
       },
     ],
-    count: takes.length + 1,
+    count,
     digest,
   });
 }
@@ -327,22 +331,22 @@ function answering(...answers: Response[]) {
 }
 
 describe('Move to Bin', () => {
-  it('trashes the page alone, only as previewed, and counts the highlights Marfa names', async () => {
-    const marfa = answering(preview(2));
-    expect(await binPage(marfa, PAGE)).toBe(2);
+  it('trashes the page alone, only as previewed, and counts what Marfa says goes with it', async () => {
+    const marfa = answering(preview(2, { others: 1 }));
+    expect(await binPage(marfa, PAGE)).toEqual({ highlights: 2, others: 1 });
     expect(writes(marfa)).toEqual(['POST /items/trash-preview', 'POST /items/trash']);
     expect(await marfa.sent[1]?.json()).toEqual({ ids: [PAGE], digest: 'digest' });
   });
 
-  it('gives no number when Marfa takes more than it names', async () => {
-    expect(await binPage(answering(preview(99, 'digest', true)), PAGE)).toBe('unnumbered');
-    expect(await binPage(answering(preview(0, 'digest', true)), PAGE)).toBe(0);
+  it('counts everything together when Marfa takes more than it names', async () => {
+    const marfa = answering(preview(99, { others: 1, unlisted: 34 }));
+    expect(await binPage(marfa, PAGE)).toEqual({ highlights: 0, others: 134 });
   });
 
   it('previews again when what the trash would take has changed', async () => {
     const changed = () => refused(409, 'trash_plan_changed');
-    const marfa = answering(preview(1), changed(), preview(2, 'newer'));
-    expect(await binPage(marfa, PAGE)).toBe(2);
+    const marfa = answering(preview(1), changed(), preview(2, { digest: 'newer' }));
+    expect(await binPage(marfa, PAGE)).toEqual({ highlights: 2, others: 0 });
     expect(await marfa.sent[3]?.json()).toEqual({ ids: [PAGE], digest: 'newer' });
 
     const twice = answering(preview(1), changed(), preview(2), changed());
@@ -353,9 +357,12 @@ describe('Move to Bin', () => {
   it('is done when the page is in the Bin already, as after an answer that was lost', async () => {
     const binned = () => refused(404, 'item_not_found', { trashed: true });
     const before = answering(binned());
-    expect(await binPage(before, PAGE)).toBe(0);
+    expect(await binPage(before, PAGE)).toEqual({ highlights: 0, others: 0 });
     expect(before.sent).toHaveLength(1);
-    expect(await binPage(answering(preview(2), binned()), PAGE)).toBe(0);
+    expect(await binPage(answering(preview(2), binned()), PAGE)).toEqual({
+      highlights: 0,
+      others: 0,
+    });
   });
 
   it('fails for a page that is gone', async () => {

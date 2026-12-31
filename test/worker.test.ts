@@ -382,7 +382,10 @@ describe('the worker’s saving answers', () => {
       if (request.url.endsWith('/trash-preview')) return nothingBeneath();
       return json({ ok: true });
     });
-    expect(await ask({ kind: 'bin', tabId: 7, address: STORY.address, id: ID })).toBe(0);
+    expect(await ask({ kind: 'bin', tabId: 7, address: STORY.address, id: ID })).toEqual({
+      highlights: 0,
+      others: 0,
+    });
     expect(showIcon).toHaveBeenLastCalledWith(7, STORY.address, 'ready');
     await ask({ kind: 'restore', tabId: 7, address: STORY.address, id: ID });
     expect(showIcon).toHaveBeenLastCalledWith(7, STORY.address, 'saved');

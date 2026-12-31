@@ -267,16 +267,21 @@ export async function sameHighlight(
   return found?.id ?? null;
 }
 
-/**
- * How many highlights Marfa says went to the Bin with a page: 0 when it names none, as to a sign-in that can't read
- * them, and `'unnumbered'` when it takes more items than it lists.
- */
-export type HighlightsTaken = number | 'unnumbered';
+/** What went to the Bin with a page, of what the sign-in can read. */
+export interface Taken {
+  highlights: number;
+  others: number;
+}
 
-function highlightsTaken({ items }: components['schemas']['TrashPreview']): HighlightsTaken {
+const NOTHING: Taken = { highlights: 0, others: 0 };
+
+function takenWith({ items, count }: components['schemas']['TrashPreview']): Taken {
   const [page] = items;
-  const listed = page?.takes.filter((item) => item.type === HIGHLIGHT_TYPE).length ?? 0;
-  return page?.truncated === true && listed > 0 ? 'unnumbered' : listed;
+  // A cut list can't say how many are highlights, so they count with the rest.
+  if (page?.truncated === true) return { highlights: 0, others: count - 1 };
+  const takes = page?.takes ?? [];
+  const highlights = takes.filter((item) => item.type === HIGHLIGHT_TYPE).length;
+  return { highlights, others: takes.length - highlights };
 }
 
 function refusedAs(error: unknown, status: number, code: string): error is RefusedError {
@@ -290,11 +295,11 @@ function inBinAlready(error: unknown): boolean {
 }
 
 /**
- * Moves the page to the Bin, and Marfa takes its highlights with it. The trash's answer names nothing, so the count is
- * the preview's, and its `digest` has Marfa refuse the trash if what it would take has changed since, when it is
- * previewed once more. A page in the Bin already, as after an answer that was lost, is done.
+ * Moves the page to the Bin, and Marfa takes what belongs to it. The trash's answer names nothing, so the count is the
+ * preview's, and its `digest` has Marfa refuse the trash if what it would take has changed since, when it is previewed
+ * once more. A page in the Bin already, as after an answer that was lost, is done.
  */
-export async function binPage(marfa: Marfa, id: string): Promise<HighlightsTaken> {
+export async function binPage(marfa: Marfa, id: string): Promise<Taken> {
   for (let again = true; ; again = false) {
     try {
       const preview = await marfa.send((client) =>
@@ -303,9 +308,9 @@ export async function binPage(marfa: Marfa, id: string): Promise<HighlightsTaken
       await marfa.send((client) =>
         client.POST('/items/trash', { body: { ids: [id], digest: preview.digest } }),
       );
-      return highlightsTaken(preview);
+      return takenWith(preview);
     } catch (error) {
-      if (inBinAlready(error)) return 0;
+      if (inBinAlready(error)) return NOTHING;
       if (!again || !refusedAs(error, 409, 'trash_plan_changed')) throw error;
     }
   }

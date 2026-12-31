@@ -1,6 +1,6 @@
 import { browser } from 'wxt/browser';
 import type { Change, EditRequest, Edited } from './edit';
-import type { Highlight, HighlightsTaken, NewHighlight } from './highlights';
+import type { Highlight, NewHighlight, Taken } from './highlights';
 import type { PageAddress } from './lookup';
 import type { KindView } from './mapping';
 import type { PageRead } from './page-read';
@@ -82,7 +82,7 @@ export interface Answers {
   lookup: Lookup;
   'save-page': PageSaved;
   'edit-page': Edited;
-  bin: HighlightsTaken;
+  bin: Taken;
   restore: SavedItem;
   collections: Collection[];
   'new-collection': Collection;

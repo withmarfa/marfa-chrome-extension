@@ -501,6 +501,18 @@ describe('back from Chrome’s back/forward cache, which drops the answers a pag
 });
 
 describe('reading the highlights again', () => {
+  it('keeps them, without the bar, on a page the worker can no longer read, until it can', async () => {
+    const { highlighter: page, inside } = await started([highlight('h1', PAPERWORK)]);
+    page.refresh();
+    await answer('page-highlights', { settings: settings(), saved: false, unreadable: true });
+    expect(painted()).toBe(1);
+    expect(() => barFor(inside, PAPERWORK)).toThrow('no bar');
+    page.refresh();
+    const highlights = [highlight('h1', PAPERWORK)];
+    await answer('page-highlights', { settings: settings(), saved: true, highlights });
+    expect(() => barFor(inside, 'the trains')).not.toThrow();
+  });
+
   it('sends a change to a highlight Marfa lists again, once deleted here or never answered for', async () => {
     const { highlighter: page, inside } = await started([highlight('h1', PAPERWORK)]);
     cardFor(inside, 'h1').delete();

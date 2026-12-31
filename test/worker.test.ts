@@ -638,6 +638,16 @@ describe('what a content script may ask', () => {
     });
   });
 
+  it('says when it can no longer read the page, rather than that the page isn’t saved', async () => {
+    const readPage = () => Promise.resolve({ readable: false as const });
+    const { ask } = onPage({ more: { readPage } });
+    expect(await ask({ kind: 'page-highlights' }, TAB)).toEqual({
+      settings: ON_PAGE,
+      saved: false,
+      unreadable: true,
+    });
+  });
+
   it('answers nothing for a tab that has gone to another page since it asked', async () => {
     const { ask, sent } = onPage({ address: 'https://example.com/next' });
     expect(await ask({ kind: 'page-highlights' }, TAB)).toEqual({

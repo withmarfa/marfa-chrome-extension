@@ -1118,6 +1118,36 @@ try {
   );
   await selectByKeys(fresh.page, 'saves this');
   check('and the bar then works on that page', (await waitPart(fresh.page, BAR)) !== null);
+  // Chrome refuses to run a script once access to the tab has ended, as after a visit to another site.
+  const readable = (allowed: boolean) =>
+    worker.evaluate(
+      async ({ tabId, allowed }) => {
+        const scope = globalThis as unknown as { runs?: typeof chrome.scripting.executeScript };
+        scope.runs ??= chrome.scripting.executeScript;
+        chrome.scripting.executeScript = allowed
+          ? scope.runs
+          : () => Promise.reject(new Error('Cannot access contents of the page.'));
+        await chrome.tabs.sendMessage(tabId, { kind: 'marfa-for-chrome.refresh' });
+      },
+      { tabId: fresh.tabId, allowed },
+    );
+  const barOn = async (words: string) => {
+    await pause(1_000);
+    await selectByKeys(fresh.page, words);
+    await pause(500);
+    return (await partsOf(fresh.page)).some(BAR);
+  };
+  await readable(false);
+  const unread = { bar: await barOn('this page'), paints: await paints(fresh.page) };
+  await readable(true);
+  const read = { bar: await barOn('saves this') };
+  check(
+    'once access to the tab has ended, the page keeps its highlights without the bar, which comes back with access',
+    !unread.bar &&
+      Object.values(unread.paints).flat().includes('Nobody saves this page.') &&
+      read.bar,
+    JSON.stringify({ unread, read }),
+  );
   await disconnect(context, binned.splice(0));
 } finally {
   await context?.close();

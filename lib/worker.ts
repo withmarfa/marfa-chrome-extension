@@ -143,15 +143,16 @@ async function pageAt(
   context: SaveContext,
   readPage: WorkerDeps['readPage'],
   selection = false,
-): Promise<{ page: SavedPage; values: PageValues } | null> {
+): Promise<{ page: SavedPage; values: PageValues } | 'unsaved' | 'unreadable'> {
   const read = await readPage(tab.tabId, { article: false, selection });
-  if (!read.readable || pageOf(read.page.address) !== pageOf(tab.url)) return null;
+  if (!read.readable) return 'unreadable';
+  if (pageOf(read.page.address) !== pageOf(tab.url)) return 'unsaved';
   const canonical = URL.canParse(read.page.canonical ?? '')
     ? acceptCanonical(read.page.canonical, tab.url)
     : null;
   const values = { ...read.page, address: tab.url, canonical };
   const found = await findPage(marfa, values, context);
-  if (found.state !== 'saved') return null;
+  if (found.state !== 'saved') return 'unsaved';
   return { page: await readSaved(marfa, found.item.id, context.settings, context.catalog), values };
 }
 
@@ -199,7 +200,7 @@ export function answerer(session: WorkerSession, deps: WorkerDeps): Answer {
     const marfa = await marfaOf(session);
     const context = await contextOf(marfa, deps);
     const at = await pageAt(marfa, tab, context, deps.readPage, selection);
-    if (at !== null) await deps.shownPages.add(tab, at.page.id);
+    if (typeof at === 'object') await deps.shownPages.add(tab, at.page.id);
     return { marfa, context, at };
   };
   /**
@@ -350,7 +351,10 @@ export function answerer(session: WorkerSession, deps: WorkerDeps): Answer {
           loadOnPage(deps.sync),
           savedPageAt(tab),
         ]);
-        if (at === null) return { settings, saved: false } satisfies PageHighlights;
+        if (at === 'unsaved') return { settings, saved: false } satisfies PageHighlights;
+        if (at === 'unreadable') {
+          return { settings, saved: false, unreadable: true } satisfies PageHighlights;
+        }
         const highlights = await listHighlights(marfa, at.page.id, context);
         return { settings, saved: true, highlights };
       }
@@ -358,7 +362,7 @@ export function answerer(session: WorkerSession, deps: WorkerDeps): Answer {
         const made = readNewHighlight(request.highlight);
         if (made === null) throw new NotThisPageError();
         const { marfa, context, at } = await savedPageAt(tab, true);
-        if (at === null) throw new NotThisPageError();
+        if (typeof at === 'string') throw new NotThisPageError();
         // The page sends the quote's plain text; the selection, still the quote's, gives it as Markdown.
         const selected = at.values.selection;
         const same =

@@ -32,10 +32,11 @@ export type HighlightChange = Extract<Change, { field: 'color' | 'note' }>;
 
 /**
  * The highlights of the page a content script is in, once the page is saved, with the settings the highlighter
- * follows, which it can't read itself: `chrome.storage.sync` is closed to content scripts.
+ * follows, which it can't read itself: `chrome.storage.sync` is closed to content scripts. `unreadable`: the
+ * extension's access to the tab has ended, so whether the page is saved isn't known.
  */
 export type PageHighlights = { settings: OnPageSettings } & (
-  { saved: false } | { saved: true; highlights: Highlight[] }
+  { saved: false; unreadable?: true } | { saved: true; highlights: Highlight[] }
 );
 
 /**

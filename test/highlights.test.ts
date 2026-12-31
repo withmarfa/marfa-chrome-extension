@@ -4,7 +4,7 @@ import {
   addHighlight,
   binnedWith,
   deleteHighlight,
-  highlightOfPage,
+  highlightOfPages,
   listHighlights,
   NotThisPageError,
   readHighlightChange,
@@ -248,13 +248,15 @@ describe('a highlight a page may change', () => {
     const theirs = highlightOn(store, OTHER_PAGE, 2);
     const binned = highlightOn(store, PAGE, 3);
     binned.state = 'trashed';
-    expect(await highlightOfPage(marfa, ours.id, PAGE)).toEqual({
+    expect(await highlightOfPages(marfa, ours.id, [PAGE])).toEqual({
       version: 1,
       type: 'core.highlight',
     });
-    await expect(highlightOfPage(marfa, theirs.id, PAGE)).rejects.toBeInstanceOf(NotThisPageError);
-    await expect(highlightOfPage(marfa, PAGE, PAGE)).rejects.toBeInstanceOf(NotThisPageError);
-    await expect(highlightOfPage(marfa, binned.id, PAGE)).rejects.toMatchObject({
+    await expect(highlightOfPages(marfa, theirs.id, [PAGE])).rejects.toBeInstanceOf(
+      NotThisPageError,
+    );
+    await expect(highlightOfPages(marfa, PAGE, [PAGE])).rejects.toBeInstanceOf(NotThisPageError);
+    await expect(highlightOfPages(marfa, binned.id, [PAGE])).rejects.toMatchObject({
       problem: { kind: 'gone' },
     });
     expect(writes(marfa)).toEqual([]);

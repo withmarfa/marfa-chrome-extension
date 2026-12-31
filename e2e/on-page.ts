@@ -3,9 +3,9 @@
 // reload, the bar and Saved, the card's color, note and Delete, the note mark, an overlapping highlight, a version
 // conflict and an unreachable Marfa while the card is open, two tabs on one page, a page whose CSS fights back, a
 // page darker or lighter than the system, a page that renders again, one that adds text late, one that navigates
-// in place, and the settings reaching open tabs; then, without access to all sites, the highlighter run by the
-// popup and by ⌃⇧H. Run `pnpm build`, then `pnpm test:e2e:on-page` with the same settings as `pnpm test:e2e`
-// (e2e/README.md).
+// in place as its card changes, and the settings reaching open tabs; then, without access to all sites, the
+// highlighter run by the popup and by ⌃⇧H. Run `pnpm build`, then `pnpm test:e2e:on-page` with the same settings
+// as `pnpm test:e2e` (e2e/README.md).
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,6 +22,7 @@ import {
   MARFA,
   openPage,
   portOf,
+  readPill,
   report,
   value,
   workerOf,
@@ -160,6 +161,7 @@ for (const link of document.querySelectorAll('nav a')) {
     setTimeout(show, 400);
   });
 }
+addEventListener('popstate', show);
 show();
 </script>`;
   }
@@ -807,6 +809,73 @@ try {
     painted(moved, 'yellow', SPA['/spa/two']) && !painted(moved, 'yellow', SPA['/spa/one']),
     JSON.stringify(moved),
   );
+
+  // What the owner does in a card as the page navigates in place reaches the highlight of the page they left.
+  const left = (await highlightsOf(opener, oneSaved.id))[0]?.id ?? '';
+  const becomes = async (field: 'note' | 'color', value: string) =>
+    (await until(
+      async () => (await itemOf(worker, left)).properties[field],
+      (held) => held === value,
+      5_000,
+    )) === value;
+  const openCardOnOne = async () => {
+    await one.page.click('#one');
+    await until(
+      () => paints(one.page),
+      (all) => Object.values(all).flat().includes(SPA['/spa/one']),
+    );
+    await clickWords(one.page, SPA['/spa/one']);
+    await waitPart(one.page, CARD);
+  };
+  const writeNote = async (words: string) => {
+    await press(one.page, NOTE);
+    await one.page.keyboard.type(words);
+  };
+  await openCardOnOne();
+  await writeNote('Read by the sea');
+  await one.page.click('#two');
+  check(
+    'a note typed just before a link moves the page in place is saved',
+    await becomes('note', 'Read by the sea'),
+  );
+  await openCardOnOne();
+  await one.page.evaluate(() => {
+    const follow = () => document.querySelector<HTMLAnchorElement>('#two')?.click();
+    addEventListener('click', () => setTimeout(follow), { capture: true, once: true });
+  });
+  await press(one.page, inCard('Pink'));
+  check('and a color pressed as the page moves', await becomes('color', 'pink'));
+
+  // A write that fails once its card has closed: the page says so, whether or not it moved.
+  const saidAfter = async (close: () => Promise<void>) => {
+    await openCardOnOne();
+    await cutOff(worker, 'writes');
+    await writeNote(', twice');
+    await close();
+    const said = await readPill(one.page);
+    await clearPill(one.page);
+    await cutOff(worker, 'none');
+    return said;
+  };
+  const saidStayed = await saidAfter(() => one.page.keyboard.press('Escape'));
+  const saidMoved = await saidAfter(() => one.page.click('#two'));
+  check(
+    'a note Marfa can’t be reached for after its card closed says so on the page, moved or not',
+    saidMoved === 'The highlight’s note wasn’t saved / Can’t connect to your Marfa.' &&
+      saidStayed === saidMoved,
+    JSON.stringify({ saidMoved, saidStayed }),
+  );
+  await openCardOnOne();
+  await press(one.page, labelled('Delete Highlight'));
+  await one.page.evaluate(() => {
+    history.back();
+  });
+  const deleted = await until(
+    async () => (await itemOf(worker, left)).state,
+    (state) => state === 'trashed',
+    5_000,
+  );
+  check('a highlight deleted just before Back goes to the Bin', deleted === 'trashed', deleted);
   await one.page.close();
 
   // The settings reach the open tab.

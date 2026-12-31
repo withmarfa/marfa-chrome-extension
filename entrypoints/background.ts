@@ -22,6 +22,7 @@ import {
 import { listener, type FromTab } from '../lib/router';
 import { Session } from '../lib/session';
 import { loadOnPage, loadSettings, ON_PAGE_KEYS } from '../lib/settings';
+import { ShownPages } from '../lib/shown-pages';
 import { unknownTypesIn } from '../lib/types-used';
 import { uuidv7 } from '../lib/uuid';
 import { answerer, iconFor } from '../lib/worker';
@@ -58,9 +59,24 @@ export default defineBackground(() => {
     lookUp: (address) => iconFor(session, { sync, features, unknownTypes }, address),
   });
   const drafts = new Drafts(browser.storage.session);
+  const shownPages = new ShownPages(browser.storage.session);
 
   const tell = (tabId: number, message: ToHighlighter) =>
     browser.tabs.sendMessage(tabId, message, { frameId: 0 });
+  /** Asked by its ID, a document that navigated in place answers, and one that another replaced can't. */
+  const navigated = async (tabId: number) => {
+    const message: ToHighlighter = { kind: 'marfa-for-chrome.navigated' };
+    const documentId = await shownPages.documentIn(tabId);
+    if (documentId !== undefined) {
+      try {
+        await browser.tabs.sendMessage(tabId, message, { documentId });
+        return;
+      } catch {
+        await shownPages.drop(tabId, documentId);
+      }
+    }
+    await tell(tabId, message).catch(() => undefined);
+  };
   const runHighlighter = (tabId: number) =>
     browser.scripting.executeScript({ target: { tabId }, files: [HIGHLIGHTER_SCRIPT] });
   const registration = new Registration({
@@ -160,7 +176,7 @@ export default defineBackground(() => {
   browser.tabs.onUpdated.addListener((tabId, change, tab) => {
     if (change.url !== undefined) {
       void drafts.navigated(tabId, change.url);
-      tell(tabId, { kind: 'marfa-for-chrome.navigated' }).catch(() => undefined);
+      void navigated(tabId);
     }
     if (change.status === 'loading' || change.url !== undefined) void icons.navigated(tabId);
     if (change.status === 'complete') icons.visit(tabId, tab);
@@ -176,6 +192,7 @@ export default defineBackground(() => {
   browser.tabs.onRemoved.addListener((tabId) => {
     icons.closed(tabId);
     void drafts.drop(tabId);
+    void shownPages.drop(tabId);
   });
 
   const answer = answerer(session, {
@@ -183,6 +200,7 @@ export default defineBackground(() => {
     features,
     unknownTypes,
     written: new WrittenText(browser.storage.local),
+    shownPages,
     showIcon: (tabId, address, state) => icons.show(tabId, address, state),
     paint,
     paintSamePage,

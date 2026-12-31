@@ -149,7 +149,7 @@ export interface CardActions {
   delete: () => void;
 }
 
-export interface Said {
+interface Said {
   words: string;
   retry?: () => void;
 }

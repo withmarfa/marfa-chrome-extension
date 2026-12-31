@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Request } from '../lib/messages';
 import type { PageValues } from '../lib/page-values';
 import { listener, type FromTab } from '../lib/router';
+import { ShownPages } from '../lib/shown-pages';
 import { answerer, type WorkerDeps, type WorkerSession } from '../lib/worker';
 import { WrittenText } from '../lib/written';
 import { lookupMemory, MemoryArea } from './fakes';
@@ -16,6 +17,7 @@ const CONTENT = {
   id: EXTENSION.id,
   url: 'https://news.example/story',
   frameId: 0,
+  documentId: 'a-document',
   tab: { id: 7 },
 };
 
@@ -36,6 +38,7 @@ const VALUES: PageValues = {
   article: { article: null, reason: 'empty' },
 };
 const FROM = { address: STORY, title: 'A story' };
+const TAB: FromTab = { tabId: 7, url: STORY, document: 'a-document' };
 
 const SAMPLES: { [K in Request['kind']]: Extract<Request, { kind: K }> } = {
   status: { kind: 'status' },
@@ -144,15 +147,16 @@ describe('the worker’s messages', () => {
       await vi.waitFor(() => {
         expect(reply).toHaveBeenCalledWith({ ok: true, value: request.kind });
       });
-      expect(answer).toHaveBeenCalledWith(request, { tabId: 7, url: STORY });
+      expect(answer).toHaveBeenCalledWith(request, TAB);
     },
   );
 
   it.each([
     ['in a frame', { ...CONTENT, frameId: 3 }],
-    ['with no frame', { id: CONTENT.id, url: CONTENT.url, tab: CONTENT.tab }],
+    ['with no frame', { ...CONTENT, frameId: undefined }],
+    ['with no document ID', { ...CONTENT, documentId: undefined }],
     ['with no tab ID', { ...CONTENT, tab: {} }],
-    ['with no address', { id: CONTENT.id, frameId: 0, tab: { id: 7 } }],
+    ['with no address', { ...CONTENT, url: undefined }],
     ['with an address that is not the web', { ...CONTENT, url: 'about:blank' }],
     [
       'whose tab shows another site',
@@ -169,16 +173,21 @@ describe('the worker’s messages', () => {
     const moved = `${STORY}/next`;
     listen({ kind: 'page-highlights' }, { ...CONTENT, tab: { id: 7, url: moved } }, vi.fn());
     await vi.waitFor(() => {
-      expect(answer).toHaveBeenCalledWith({ kind: 'page-highlights' }, { tabId: 7, url: moved });
+      expect(answer).toHaveBeenCalledWith({ kind: 'page-highlights' }, { ...TAB, url: moved });
     });
   });
 
-  it('never hands a page an address from the message', async () => {
+  it('never hands a page an address or a document from the message', async () => {
     const { answer, listen } = routed();
-    const forged = { kind: 'page-highlights', address: 'https://bank.example/', tabId: 1 };
+    const forged = {
+      kind: 'page-highlights',
+      address: 'https://bank.example/',
+      tabId: 1,
+      documentId: 'another-document',
+    };
     listen(forged, CONTENT, vi.fn());
     await vi.waitFor(() => {
-      expect(answer).toHaveBeenCalledWith(forged, { tabId: 7, url: STORY });
+      expect(answer).toHaveBeenCalledWith(forged, TAB);
     });
   });
 
@@ -217,6 +226,7 @@ describe('the worker’s messages', () => {
           hasAccess: refused,
         })),
         written: new WrittenText(new MemoryArea()),
+        shownPages: new ShownPages(new MemoryArea()),
         ...lookupMemory(),
       } satisfies WorkerDeps;
       const answer = answerer(session, deps);

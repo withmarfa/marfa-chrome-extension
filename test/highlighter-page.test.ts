@@ -28,6 +28,7 @@ interface Inside {
   pressed(): void;
   offerBar(): void;
   openCard(id: string, line: DOMRect, x: number, focusNote: boolean): void;
+  closeCard(): void;
 }
 
 interface Waiting {
@@ -65,6 +66,7 @@ function settings(more: Partial<OnPageSettings['highlights']> = {}): OnPageSetti
 }
 
 let waiting: Waiting[];
+let said: string[][];
 let registry: Map<string, unknown>;
 let hidden: boolean;
 let made: number;
@@ -96,6 +98,7 @@ function highlighter() {
     painter: { registry, newSet: () => new FakeSet() },
     now: () => Date.now(),
     alive: () => true,
+    sayOnPage: (...words) => said.push(words),
   };
   const made_ = new Highlighter(deps);
   running.push(made_);
@@ -157,6 +160,7 @@ function answered(id: string, color: Color = 'yellow'): Highlight {
 beforeEach(() => {
   vi.useFakeTimers();
   waiting = [];
+  said = [];
   registry = new Map();
   hidden = false;
   made = 0;
@@ -326,6 +330,90 @@ describe('moving to another page', () => {
     document.body.append(Object.assign(document.createElement('p'), { textContent: 'Late' }));
     await vi.advanceTimersByTimeAsync(300);
     expect(sent('page-highlights')).toHaveLength(0);
+  });
+});
+
+describe('a write that lands or fails once its card has closed', () => {
+  const UNREACHABLE = new AskError({ kind: 'unreachable', origin: 'https://marfa.test' }, false);
+  const WHY = 'Can’t connect to your Marfa.';
+  type Page = Awaited<ReturnType<typeof started>>;
+  const move = ({ highlighter: page }: Page) => {
+    history.pushState(null, '', '/elsewhere');
+    page.navigated();
+  };
+
+  it.each([
+    [
+      'closed',
+      ({ inside }: Page) => {
+        inside.closeCard();
+      },
+    ],
+    ['closed by a move in place', move],
+    [
+      'closed as the highlighter stops, as in Incognito',
+      ({ highlighter: page }: Page) => {
+        page.stop();
+      },
+    ],
+  ])('says a note wasn’t saved, with the card %s', async (_, close) => {
+    const page = await started([highlight('h1', PAPERWORK)]);
+    cardFor(page.inside, 'h1').note('Read by the sea');
+    close(page);
+    await vi.advanceTimersByTimeAsync(0);
+    await answer('change-highlight', UNREACHABLE);
+    expect(said).toEqual([['The highlight’s note wasn’t saved', WHY]]);
+  });
+
+  it('says a color wasn’t changed and a highlight wasn’t deleted, and nothing while the card is open', async () => {
+    const page = await started([highlight('h1', PAPERWORK)]);
+    const card = cardFor(page.inside, 'h1');
+    card.color('pink');
+    await vi.advanceTimersByTimeAsync(0);
+    await answer('change-highlight', UNREACHABLE);
+    expect(said).toEqual([]);
+    card.color('pink');
+    card.delete();
+    move(page);
+    await vi.advanceTimersByTimeAsync(0);
+    await answer('change-highlight', UNREACHABLE);
+    await answer('delete-highlight', UNREACHABLE);
+    expect(said).toEqual([
+      ['The highlight’s color wasn’t changed', WHY],
+      ['The highlight wasn’t deleted', WHY],
+    ]);
+  });
+
+  it('says a new highlight wasn’t saved, once, and drops the note written on it', async () => {
+    const page = await started();
+    barFor(page.inside, PAPERWORK).color('blue');
+    await vi.advanceTimersByTimeAsync(0);
+    cardFor(page.inside, 'made-1').note('Read by the sea');
+    move(page);
+    await answer('add-highlight', new AskError(null, false));
+    expect(said).toEqual([['The highlight wasn’t saved', 'Your Marfa didn’t save this.']]);
+    expect(sent('change-highlight')).toEqual([]);
+  });
+
+  it('says nothing of a note on a highlight just deleted, or of a delete Marfa had already made', async () => {
+    const page = await started([highlight('h1', PAPERWORK)]);
+    const card = cardFor(page.inside, 'h1');
+    card.delete();
+    card.note('Too late');
+    move(page);
+    await vi.advanceTimersByTimeAsync(0);
+    await answer('delete-highlight', new AskError({ kind: 'gone' }, false));
+    expect(sent('change-highlight')).toEqual([]);
+    expect(said).toEqual([]);
+  });
+
+  it('doesn’t look the next page up when the answer shows a change made elsewhere', async () => {
+    const page = await started([highlight('h1', PAPERWORK)]);
+    cardFor(page.inside, 'h1').color('pink');
+    await vi.advanceTimersByTimeAsync(0);
+    page.highlighter.stop();
+    await answer('change-highlight', { version: 5, type: 'core.highlight' });
+    expect(sent('page-highlights')).toEqual([]);
   });
 });
 

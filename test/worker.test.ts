@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fakeFetch, itemStore, json, lookupMemory, MARFA, MemoryArea, type Handler } from './fakes';
 import { SHIPPED } from './fixtures/types';
 import { SignedOutError } from '../lib/session';
+import { ShownPages } from '../lib/shown-pages';
 import { answerer, type WorkerDeps, type WorkerSession } from '../lib/worker';
 import { WrittenText } from '../lib/written';
 import { NO_SELECTION } from '../lib/selection';
@@ -16,6 +17,7 @@ const deps = {
   paintSamePage: vi.fn(() => Promise.resolve()),
   image: vi.fn(),
   written: new WrittenText(new MemoryArea()),
+  shownPages: new ShownPages(new MemoryArea()),
   ...lookupMemory(),
 } satisfies WorkerDeps;
 
@@ -240,6 +242,7 @@ function connected(
     ...deps,
     sync,
     showIcon,
+    shownPages: new ShownPages(new MemoryArea()),
     ...lookupMemory(),
     ...more,
   });
@@ -581,7 +584,7 @@ describe('what Settings asks the worker', () => {
 
 describe('what a content script may ask', () => {
   const OTHER = '019b2f00-0000-7000-8000-00000000bbbb';
-  const TAB = { tabId: 7, url: `${STORY.address}#notes` };
+  const TAB = { tabId: 7, url: `${STORY.address}#notes`, document: 'a-document' };
   const quote = { exact: 'A story', prefix: '', suffix: ' told', start: 0, end: 7 };
 
   function highlight(at: string, page: string) {
@@ -712,6 +715,48 @@ describe('what a content script may ask', () => {
     expect(store.items.get(ours.id)?.properties.color).toBe('pink');
     expect(await ask({ kind: 'delete-highlight', id: ours.id }, TAB)).toBeNull();
     expect(store.items.get(ours.id)?.state).toBe('trashed');
+  });
+
+  describe('once the page has moved the tab in place', () => {
+    const MOVED = { ...TAB, url: 'https://example.com/next' };
+    const change = { field: 'note' as const, note: 'Read by the sea' };
+    /** A worker started afresh, with only what an earlier one kept in `chrome.storage.session`. */
+    const restarted = (area: MemoryArea) => onPage({ more: { shownPages: new ShownPages(area) } });
+
+    it('still changes and deletes a highlight of a page the document showed, after a restart too', async () => {
+      const area = new MemoryArea();
+      await restarted(area).ask({ kind: 'page-highlights' }, TAB);
+      const { ask, store, ours } = restarted(area);
+      await ask({ kind: 'change-highlight', id: ours.id, change }, MOVED);
+      expect(store.items.get(ours.id)?.properties.note).toBe('Read by the sea');
+      await ask({ kind: 'delete-highlight', id: ours.id }, MOVED);
+      expect(store.items.get(ours.id)?.state).toBe('trashed');
+    });
+
+    it('refuses a highlight of a page the document never showed, a page item, and a new highlight', async () => {
+      const { ask, theirs, writes } = restarted(new MemoryArea());
+      await ask({ kind: 'page-highlights' }, TAB);
+      for (const id of [theirs.id, OTHER, ID]) {
+        await expect(ask({ kind: 'change-highlight', id, change }, MOVED)).rejects.toThrow();
+        await expect(ask({ kind: 'delete-highlight', id }, MOVED)).rejects.toThrow();
+      }
+      const made = { id: '019b2f00-0000-7000-8000-000000000077', quote, text: 'A story' };
+      await expect(ask({ kind: 'add-highlight', highlight: made }, MOVED)).rejects.toThrow();
+      expect(writes()).toEqual([]);
+    });
+
+    it('refuses another document, in the same tab or another, before reading the highlight', async () => {
+      const { ask, sent, ours } = restarted(new MemoryArea());
+      await ask({ kind: 'page-highlights' }, TAB);
+      sent.length = 0;
+      for (const tab of [
+        { ...MOVED, document: 'another-document' },
+        { ...MOVED, tabId: 8 },
+      ]) {
+        await expect(ask({ kind: 'delete-highlight', id: ours.id }, tab)).rejects.toThrow();
+      }
+      expect(sent.filter((request) => request.url.includes(ours.id))).toEqual([]);
+    });
   });
 
   it('has the page’s other tabs paint again after each highlight it writes, not after a refusal', async () => {

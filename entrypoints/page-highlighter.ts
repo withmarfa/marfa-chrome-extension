@@ -3,6 +3,7 @@ import { defineUnlistedScript } from 'wxt/utils/define-unlisted-script';
 import { Highlighter } from '../lib/highlighter';
 import { ask, isToHighlighter } from '../lib/messages';
 import { PageRun } from '../lib/page-run';
+import { drawPill, PROBLEM_MS } from '../lib/pill';
 import { uuidv7 } from '../lib/uuid';
 
 const KEY = Symbol.for('marfa-for-chrome.highlighter');
@@ -48,6 +49,9 @@ export default defineUnlistedScript(() => {
       },
       now: () => Date.now(),
       alive,
+      sayOnPage: (words, hint) => {
+        drawPill({ saved: false, words, hint, ms: PROBLEM_MS }, 'highlighter');
+      },
     });
   const run = new PageRun(highlighter, browser.extension.inIncognitoContext);
   kept[KEY] = { alive, run };

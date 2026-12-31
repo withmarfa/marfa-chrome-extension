@@ -4,7 +4,7 @@ import {
   addHighlight,
   binnedWith,
   deleteHighlight,
-  highlightOfPage,
+  highlightOfPages,
   listHighlights,
   NotThisPageError,
   readHighlightChange,
@@ -43,6 +43,7 @@ import {
 } from './save';
 import { Serial } from './serial';
 import { SignedOutError, type Session } from './session';
+import type { ShownPages } from './shown-pages';
 import {
   isItemId,
   loadOnPage,
@@ -77,6 +78,7 @@ export interface WorkerDeps {
   features: Features;
   unknownTypes: UnknownTypes;
   written: WrittenText;
+  shownPages: Pick<ShownPages, 'of' | 'add'>;
 }
 
 /** The owner's Marfa, while connected. */
@@ -191,20 +193,30 @@ export function answerer(session: WorkerSession, deps: WorkerDeps): Answer {
       catalog: async () => catalogOf(await marfa),
       written: deps.written,
     }));
-  /** The saved page the content script is in, or a refusal, since a content script writes nothing anywhere else. */
+  /** The saved page the content script is in now, remembered as shown to its document. */
   const savedPageAt = async (tab: FromTab | undefined, selection = false) => {
     if (tab === undefined) throw new NotThisPageError();
     const marfa = await marfaOf(session);
     const context = await contextOf(marfa, deps);
     const at = await pageAt(marfa, tab, context, deps.readPage, selection);
+    if (at !== null) await deps.shownPages.add(tab, at.page.id);
     return { marfa, context, at };
   };
-  /** A content script's change or delete, made only to a highlight Marfa holds as one of this page's. */
+  /**
+   * A content script's change or delete, made only to a highlight Marfa holds as one of a page its document was
+   * shown, which the tab may have left in place since. Chrome can bring a document back from its back/forward cache
+   * after another took its place in `shownPages`: then only the page it is in now counts.
+   */
   const ownHighlight = async (tab: FromTab | undefined, id: string) => {
-    if (typeof id !== 'string' || !isItemId(id)) throw new NotThisPageError();
-    const { marfa, at } = await savedPageAt(tab);
-    if (at === null) throw new NotThisPageError();
-    return { marfa, held: await highlightOfPage(marfa, id, at.page.id) };
+    if (tab === undefined || typeof id !== 'string' || !isItemId(id)) throw new NotThisPageError();
+    let pages = await deps.shownPages.of(tab);
+    if (pages.length === 0) {
+      const { at } = await savedPageAt(tab);
+      if (at === null) throw new NotThisPageError();
+      pages = [at.page.id];
+    }
+    const marfa = await marfaOf(session);
+    return { marfa, held: await highlightOfPages(marfa, id, pages) };
   };
   const answer = async (request: Request, tab?: FromTab): Promise<Answers[Request['kind']]> => {
     switch (request.kind) {

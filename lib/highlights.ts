@@ -194,7 +194,7 @@ export function readHighlightChange(value: unknown): HighlightChange | null {
   return null;
 }
 
-/** Refused: the item isn't a highlight of the page the request is about. */
+/** Refused: the item isn't a highlight of a page the request may change. */
 export class NotThisPageError extends Error {
   constructor() {
     super('Not a highlight of this page.');
@@ -202,8 +202,8 @@ export class NotThisPageError extends Error {
   }
 }
 
-function ofPage(item: Item, pageId: string): boolean {
-  return item.type === HIGHLIGHT_TYPE && pageOfItem(item) === pageId;
+function ofPages(item: Item, pageIds: string[]): boolean {
+  return item.type === HIGHLIGHT_TYPE && pageIds.includes(pageOfItem(item) ?? '');
 }
 
 /**
@@ -231,7 +231,7 @@ export async function addHighlight(
   const notes = noteFields(settings, context.catalog);
   if (!acknowledged) return highlightOf(item, notes);
   const held = await readItem(marfa, made.id, 'any');
-  if (!ofPage(held, page.id)) throw new NotThisPageError();
+  if (!ofPages(held, [page.id])) throw new NotThisPageError();
   return highlightOf(held, notes);
 }
 
@@ -244,14 +244,14 @@ async function readItem(marfa: Marfa, id: string, state?: string): Promise<Item>
   return item;
 }
 
-/** The highlight's version and type, read out of the Bin, refused unless Marfa holds it as a highlight of the page. */
-export async function highlightOfPage(
+/** The highlight's version and type, read out of the Bin, refused unless Marfa holds it as one of the pages' own. */
+export async function highlightOfPages(
   marfa: Marfa,
   id: string,
-  pageId: string,
+  pageIds: string[],
 ): Promise<{ version: number; type: string }> {
   const item = await readItem(marfa, id);
-  if (!ofPage(item, pageId)) throw new NotThisPageError();
+  if (!ofPages(item, pageIds)) throw new NotThisPageError();
   return { version: item.version, type: item.type };
 }
 

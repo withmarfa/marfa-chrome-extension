@@ -5,7 +5,7 @@ import { paintRules } from './highlight-colors';
 import type { Highlight } from './highlights';
 import { Later } from './later';
 import { AskError, type Answers, type HighlightChange, type Request } from './messages';
-import { OnPage, type Said } from './on-page';
+import { OnPage } from './on-page';
 import { Painter, type PainterDeps } from './painter';
 import type { Color, OnPageSettings } from './settings';
 
@@ -17,6 +17,8 @@ export interface HighlighterDeps {
   now: () => number;
   /** Whether the extension that injected the script is still there: an update or removal leaves it orphaned. */
   alive: () => boolean;
+  /** Says on the page itself that a write failed, and why, when no bar or card is left to say it. */
+  sayOnPage: (words: string, why: string) => void;
 }
 
 /** A pause in changes to the page before it is read again, and the longest a stream of changes can put it off. */
@@ -53,6 +55,10 @@ export function wordsForFailure(error: unknown): { words: string; retry: boolean
     }
   }
   return { words: 'Your Marfa didn’t save this.', retry: true };
+}
+
+function isGone(error: unknown): boolean {
+  return error instanceof AskError && error.problem?.kind === 'gone';
 }
 
 /** Whether Marfa's answer shows a change made elsewhere since the version the page knew. */
@@ -154,6 +160,8 @@ export class Highlighter {
   private readonly writes = new Map<string, Promise<void>>();
   /** Highlights added here, with the first load that lists them: one sent before Marfa answered may not. */
   private readonly added = new Map<string, number>();
+  /** Highlights deleted here or never saved, so a write still waiting for one has nothing left to change. */
+  private readonly gone = new Set<string>();
   private notes: { id: string; later: Later<string> } | null = null;
   private readonly undo: (() => void)[] = [];
 
@@ -573,10 +581,13 @@ export class Highlighter {
         });
       } catch (error) {
         this.added.delete(id);
+        this.gone.add(id);
         this.painter.remove(id);
         if (this.ui.cardOpen === id) this.closeCard();
         this.afterPaint();
-        this.ui.showBarProblem(wordsForFailure(error).words);
+        const { words } = wordsForFailure(error);
+        if (this.ui.barShown) this.ui.showBarProblem(words);
+        else this.deps.sayOnPage('The highlight wasn’t saved', words);
         return;
       }
       this.added.set(id, this.generation + 1);
@@ -667,7 +678,9 @@ export class Highlighter {
 
   /** One write at a time for each highlight, in the order they were made. */
   private inTurn(id: string, write: () => Promise<void>): Promise<void> {
-    const turn = (this.writes.get(id) ?? Promise.resolve()).then(write);
+    const turn = (this.writes.get(id) ?? Promise.resolve()).then(() =>
+      this.gone.has(id) ? undefined : write(),
+    );
     this.writes.set(
       id,
       turn.catch(() => undefined),
@@ -691,10 +704,14 @@ export class Highlighter {
           version: edited.version,
           ...(change.field === 'color' ? { color: change.color } : { note: change.note }),
         });
-        this.sayIn(id, null);
+        if (this.ui.cardOpen === id) this.ui.say(null);
         if (known !== undefined && changedElsewhere(known, edited.version)) await this.catchUp(id);
       } catch (error) {
-        this.failed(id, error, () => void this.change(id, change));
+        const lost =
+          change.field === 'color'
+            ? 'The highlight’s color wasn’t changed'
+            : 'The highlight’s note wasn’t saved';
+        this.failed(id, lost, error, () => void this.change(id, change));
         if (change.field === 'color' && before !== undefined) {
           this.painter.update(id, { color: before.color });
           if (this.ui.cardOpen === id) this.ui.setColor(before.color);
@@ -706,6 +723,8 @@ export class Highlighter {
 
   /** Takes what changed elsewhere into the page and the card. */
   private async catchUp(id: string): Promise<void> {
+    // The page may have moved in place since, and in Incognito the next one is never looked up unasked.
+    if (this.painter.get(id) === undefined) return;
     const answer = await this.deps.ask({ kind: 'page-highlights' }).catch(() => null);
     const fresh =
       answer?.saved === true ? answer.highlights.find((each) => each.id === id) : undefined;
@@ -723,9 +742,12 @@ export class Highlighter {
       try {
         await this.deps.ask({ kind: 'delete-highlight', id });
       } catch (error) {
-        this.failed(id, error, () => void this.remove(id));
-        return;
+        if (!isGone(error)) {
+          this.failed(id, 'The highlight wasn’t deleted', error, () => void this.remove(id));
+          return;
+        }
       }
+      this.gone.add(id);
       if (this.notes?.id === id) {
         this.notes.later.cancel();
         this.notes = null;
@@ -736,17 +758,15 @@ export class Highlighter {
     });
   }
 
-  private failed(id: string, error: unknown, retry: () => void): void {
+  /** The card says why while it is open, with Try Again; once it has closed, the page says what was lost. */
+  private failed(id: string, lost: string, error: unknown, retry: () => void): void {
     const { words, retry: again } = wordsForFailure(error);
-    if (error instanceof AskError && error.problem?.kind === 'gone') {
+    if (isGone(error)) {
       this.painter.remove(id);
       this.afterPaint();
     }
-    this.sayIn(id, again ? { words, retry } : { words });
-  }
-
-  private sayIn(id: string, said: Said | null): void {
-    if (this.ui.cardOpen === id) this.ui.say(said);
+    if (this.ui.cardOpen === id) this.ui.say(again ? { words, retry } : { words });
+    else this.deps.sayOnPage(lost, words);
   }
 }
 

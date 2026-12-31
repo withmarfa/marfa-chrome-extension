@@ -263,6 +263,16 @@ describe('connecting', () => {
     expect((await session.status()).state).toBe('none');
   });
 
+  it('names a denial', async () => {
+    const session = new Session(deps());
+    const page = await opened(session, { purpose: 'connect', origin: MARFA });
+    const state = page.searchParams.get('state') ?? '';
+    const answer = new URLSearchParams({ error: 'access_denied', state, iss: MARFA });
+    await expect(session.finish(`${REDIRECT}?${answer.toString()}`)).rejects.toEqual(
+      new ProblemError({ kind: 'denied' }),
+    );
+  });
+
   it('refuses an answer for an approval it did not start', async () => {
     const session = new Session(deps());
     await expect(session.finish(`${REDIRECT}?code=c&state=s&iss=${MARFA}`)).rejects.toEqual(

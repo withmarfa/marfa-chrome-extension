@@ -4,6 +4,7 @@ import { cp, readFile, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
+import { buffer } from 'node:stream/consumers';
 import type { components } from '@withmarfa/client';
 import { chromium, type BrowserContext, type Page, type Worker } from 'playwright';
 import type { browser } from 'wxt/browser';
@@ -146,16 +147,22 @@ export async function grantedThenOptional(
 }
 
 /**
- * A Marfa's old address on this computer. It passes on each request without its token or body, so Marfa names
- * the address it signs in at now and refuses the rest, as it does once a move ends the tokens. `asked` holds
- * each request.
+ * A Marfa's old address on this computer. It passes each request on, and Marfa's answers name the address it signs in
+ * at now. `asked` holds each request.
  */
 export async function oldAddress(): Promise<{ server: Server; origin: string; asked: string[] }> {
   const asked: string[] = [];
   const server = await listen((request, response) => {
     const { method = '', url = '' } = request;
     asked.push(`${method} ${url}`);
-    void fetch(`${MARFA}${url}`, { method }).then(async (answer) => {
+    const headers = new Headers();
+    for (const name of ['authorization', 'content-type'] as const) {
+      const value = request.headers[name];
+      if (value !== undefined) headers.set(name, value);
+    }
+    void buffer(request).then(async (sent) => {
+      const body = sent.length > 0 ? new Uint8Array(sent) : null;
+      const answer = await fetch(`${MARFA}${url}`, { method, headers, body });
       const contract = answer.headers.get('X-Marfa-Contract') ?? '';
       response
         .writeHead(answer.status, {

@@ -135,7 +135,7 @@ function selectionSaver(marfa: Marfa, context: SaveContext): AfterSaved {
 
 /**
  * The saved page a content script is in: found by the address Chrome gives for its frame and the canonical the page
- * names on the same host, read from the tab now. `null` when the page isn't saved, or the tab has moved on.
+ * names on the same host, read from the tab now. `'unsaved'` when the page isn't saved or the tab shows another page.
  */
 async function pageAt(
   marfa: Marfa,

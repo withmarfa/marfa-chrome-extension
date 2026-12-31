@@ -77,7 +77,7 @@
 - a note still unanswered as a link leaves its page for another saved one: after Back brings the page from the back/forward cache, the page says the note may not have been saved, and the next note, typed just before the same link, reaches Marfa;
 - the Highlights settings reaching an open tab without a reload, Add Note opening the card with highlights not shown, and the registration following the switches and access to all sites, turned off and on again;
 - an unreachable Marfa when the page loads, with nothing drawn;
-- without access to all sites, nothing painted until the toolbar button looks the page up, or ⌃⇧H runs the highlighter, and highlights kept without the bar once Chrome stops the worker reading the tab;
+- without access to all sites, nothing painted until the toolbar button looks the page up, or ⌃⇧H runs the highlighter, and highlights kept without the bar while the worker's scripts can't run in the tab, which the test makes fail as Chrome does once access has ended;
 - Disconnect at the end, which revokes the app.
 
 `flows.ts` runs the owner's flows from end to end, with Chrome reaching the Marfa through a proxy on this computer that can refuse the Marfa's address. With `MARFA_E2E_ADMIN_KEY`, it registers an owner type, Reading, with a URL field, and checks:

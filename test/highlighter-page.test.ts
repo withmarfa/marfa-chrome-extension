@@ -501,6 +501,14 @@ describe('back from Chrome’s back/forward cache, which drops the answers a pag
 });
 
 describe('reading the highlights again', () => {
+  it('drops them on a page that moved in place and can’t be read', async () => {
+    const { highlighter: page } = await started([highlight('h1', PAPERWORK)]);
+    history.pushState(null, '', '/elsewhere');
+    page.refresh();
+    await answer('page-highlights', { settings: settings(), saved: false, unreadable: true });
+    expect(painted()).toBe(0);
+  });
+
   it('keeps them, without the bar, on a page the worker can no longer read, until it can', async () => {
     const { highlighter: page, inside } = await started([highlight('h1', PAPERWORK)]);
     page.refresh();

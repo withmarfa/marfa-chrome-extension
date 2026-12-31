@@ -1,8 +1,8 @@
 // Connects the built extension to a real Marfa in Chromium, and checks signing in, a restart, a refresh shared
 // by several pages, asking for one more type, a lapsed sign-in, Disconnect, the access left when access to all
-// sites turns off, and the problems the Connect page names. Run `pnpm build`, then `pnpm test:e2e` with
-// MARFA_E2E_URL, MARFA_E2E_USERNAME and MARFA_E2E_PASSWORD set for a throwaway Marfa whose owner signs in with
-// a password (e2e/README.md).
+// sites turns off, a Marfa that moved, and the problems the Connect page names. Run `pnpm build`, then
+// `pnpm test:e2e` with MARFA_E2E_URL, MARFA_E2E_USERNAME and MARFA_E2E_PASSWORD set for a throwaway Marfa whose
+// owner signs in with a password (e2e/README.md).
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,12 +13,14 @@ import {
   admin,
   approve,
   check,
+  connectedAt,
   EXTENSION_ID,
   extensionCopy,
   grantedThenOptional,
   launch,
   listen,
   MARFA,
+  oldAddress,
   openPage,
   portOf,
   report,
@@ -32,8 +34,14 @@ declare const chrome: typeof browser;
 const SHOTS = process.env.MARFA_E2E_SCREENSHOTS ?? null;
 
 interface Stored {
-  connection?: { status: string; clientId: string; scope: string; username: string | null };
-  tokens?: { accessToken: string; refreshToken: string | null; expiresAt: number };
+  connection?: {
+    status: string;
+    server: { issuer: string };
+    clientId: string;
+    scope: string;
+    username: string | null;
+  };
+  tokens?: { access_token: string; refresh_token?: string; expires_at: number };
 }
 
 // A content script on 127.0.0.1 writes into the page's title what it can read and write of each storage area,
@@ -150,6 +158,7 @@ const redirecting = await listen((request, response) => {
     response.writeHead(200, { 'Content-Type': 'text/html' }).end('<title>page</title>');
   }
 });
+const old = await oldAddress();
 const closed = await listen(() => undefined);
 const closedPort = portOf(closed);
 await new Promise((resolve) => closed.close(resolve));
@@ -191,7 +200,7 @@ try {
   check(
     'an http address that redirects asks for its https address',
     upgraded ===
-      `Your Marfa signs in at ${secureHost}. Click Continue to allow Marfa for Chrome to reach it.`,
+      `Your Marfa signs in at ${secureHost}. Click Continue to let Marfa for Chrome reach it.`,
     upgraded,
   );
   await connect.fill('#address', '');
@@ -239,11 +248,11 @@ try {
   await shot(connect, '03-connected');
 
   let state = await stored(worker);
-  check('tokens are kept in local storage', typeof state.tokens?.refreshToken === 'string');
+  check('tokens are kept in local storage', typeof state.tokens?.refresh_token === 'string');
   const probed = await probe(context, portOf(redirecting));
   check(
     'a content script can read and write no storage area',
-    allRefused(probed) && !probed.join().includes(state.tokens?.refreshToken ?? '-'),
+    allRefused(probed) && !probed.join().includes(state.tokens?.refresh_token ?? '-'),
     probed.join(' | '),
   );
   const synced = await worker.evaluate(() => chrome.storage.sync.get(null));
@@ -281,7 +290,7 @@ try {
   const before = state.tokens;
   await worker.evaluate(async () => {
     const { tokens } = await chrome.storage.local.get<{ tokens: object }>('tokens');
-    await chrome.storage.local.set({ tokens: { ...tokens, expiresAt: 0 } });
+    await chrome.storage.local.set({ tokens: { ...tokens, expires_at: 0 } });
     const counted = globalThis as unknown as { refreshes: number; fetch: typeof fetch };
     counted.refreshes = 0;
     const real = counted.fetch.bind(globalThis);
@@ -317,9 +326,9 @@ try {
   );
   check(
     'the refresh replaced both tokens',
-    state.tokens?.refreshToken !== before?.refreshToken &&
-      state.tokens?.accessToken !== before?.accessToken &&
-      (state.tokens?.expiresAt ?? 0) > Date.now(),
+    state.tokens?.refresh_token !== before?.refresh_token &&
+      state.tokens?.access_token !== before?.access_token &&
+      (state.tokens?.expires_at ?? 0) > Date.now(),
   );
   for (const [name, answer] of [
     [
@@ -334,7 +343,7 @@ try {
     const kept = await stored(worker);
     await worker.evaluate(async () => {
       const { tokens } = await chrome.storage.local.get<{ tokens: object }>('tokens');
-      await chrome.storage.local.set({ tokens: { ...tokens, expiresAt: 0 } });
+      await chrome.storage.local.set({ tokens: { ...tokens, expires_at: 0 } });
     });
     await tokenEndpointAnswers(worker, answer);
     await settings.evaluate(() => chrome.runtime.sendMessage({ kind: 'refresh-profile' }));
@@ -343,14 +352,14 @@ try {
     check(
       `${name} keeps the sign-in and its tokens`,
       after.connection?.status === 'connected' &&
-        after.tokens?.refreshToken === kept.tokens?.refreshToken,
+        after.tokens?.refresh_token === kept.tokens?.refresh_token,
       JSON.stringify(after.connection),
     );
   }
 
   const reused = await postForm('/oauth/token', {
     grant_type: 'refresh_token',
-    refresh_token: before?.refreshToken ?? '',
+    refresh_token: before?.refresh_token ?? '',
     client_id: state.connection?.clientId ?? '',
   });
   check('Marfa refuses the replaced refresh token', reused === 400, String(reused));
@@ -400,7 +409,7 @@ try {
   // As when the owner removes the app in Marfa: revoking the refresh token ends the approval.
   const firstClient = state.connection?.clientId ?? '';
   await postForm('/oauth/revoke', {
-    token: state.tokens?.refreshToken ?? '',
+    token: state.tokens?.refresh_token ?? '',
     client_id: firstClient,
   });
   await settings.evaluate(() => chrome.runtime.sendMessage({ kind: 'refresh-profile' }));
@@ -437,7 +446,7 @@ try {
     console.log('  (Marfa’s list of apps not checked: set MARFA_E2E_ADMIN_KEY to check it)');
   }
 
-  const token = state.tokens?.refreshToken ?? '';
+  const token = state.tokens?.refresh_token ?? '';
   const clientId = state.connection?.clientId ?? '';
   await settings.reload();
   await settings.click('[data-action="disconnect"]');
@@ -470,7 +479,7 @@ try {
   await approve(context, () => relaunched.click('#connect button[type=submit]'));
   await relaunched.locator('#connected:not([hidden])').waitFor({ timeout: 20_000 });
   state = await stored(worker);
-  const moving = state.tokens?.refreshToken ?? '';
+  const moving = state.tokens?.refresh_token ?? '';
   const movingClient = state.connection?.clientId ?? '';
   await settings.reload();
   await settings.locator('[data-address-row]:not([hidden])').waitFor();
@@ -543,7 +552,7 @@ try {
   );
   const offState = await stored(await workerOf(context));
   await postForm('/oauth/revoke', {
-    token: offState.tokens?.refreshToken ?? '',
+    token: offState.tokens?.refresh_token ?? '',
     client_id: offState.connection?.clientId ?? '',
   });
   await context.close();
@@ -584,9 +593,107 @@ try {
     afterMoving.includes('<all_urls>') && !afterMoving.includes(marfaPattern),
     JSON.stringify(afterMoving),
   );
+  await context.close();
+
+  // The connection made at an old address of this Marfa, whose approval has ended.
+  const newHost = new URL(MARFA).host;
+  const oldHost = new URL(old.origin).host;
+  const oldPattern = `${old.origin}/*`;
+  // Left by a move from the old host without a port, whose access covered the port too.
+  const everyPort = 'http://127.0.0.1/*';
+  context = await grantedThenOptional(join(root, 'moved'), [marfaPattern, oldPattern, everyPort]);
+  await (await connectIn(context)).close();
+  worker = await workerOf(context);
+  state = await stored(worker);
+  await postForm('/oauth/revoke', {
+    token: state.tokens?.refresh_token ?? '',
+    client_id: state.connection?.clientId ?? '',
+  });
+  const movedClient = state.connection?.clientId;
+  /** Clicks Sign In Again, and answers what the page then says. */
+  const afterClick = async (page: Page): Promise<string> => {
+    await page.click('[data-action="again"]');
+    await page.locator('#again-problem:not(:empty)').waitFor({ timeout: 20_000 });
+    return page.locator('#again-problem').innerText();
+  };
+  const reopen = async (page: Page): Promise<void> => {
+    await page.reload();
+    await page.locator('#again:not([hidden])').waitFor();
+  };
+
+  await connectedAt(worker, `http://127.0.0.1:${String(closedPort)}`, 'lapsed');
+  const signIn = await openPage(context, 'connect.html');
+  await signIn.locator('#again:not([hidden])').waitFor();
+  const silent = await afterClick(signIn);
+  check(
+    'an old address that doesn’t answer is named, with the connection as it was',
+    silent.startsWith(`Can’t reach 127.0.0.1:${String(closedPort)}.`) &&
+      silent.endsWith(`You’re still signed out of 127.0.0.1:${String(closedPort)}.`),
+    silent,
+  );
+
+  await connectedAt(worker, old.origin, 'lapsed');
+  const asItWas = JSON.stringify(await stored(worker));
+  await reopen(signIn);
+  const asksFor = `Your Marfa signs in at ${newHost}. Click Sign In Again to let Marfa for Chrome reach it.`;
+  const named = await afterClick(signIn);
+  check('Sign In Again names the address the Marfa moved to', named === asksFor, named);
+  await shot(signIn, 'sign-in-again-moved');
+  await signIn.evaluate(() => {
+    chrome.permissions.request = () => Promise.resolve(false);
+  });
+  const denied = await afterClick(signIn);
+  check(
+    'refusing it access is named, with the connection as it was',
+    denied ===
+      `To connect, allow Marfa for Chrome to reach ${newHost}. You’re still signed out of ${oldHost}.` &&
+      JSON.stringify(await stored(worker)) === asItWas,
+    denied,
+  );
+  await reopen(signIn);
+  await afterClick(signIn);
+  const movedWindow = context.waitForEvent('page', (opened) => opened.url().startsWith(MARFA));
+  await signIn.click('[data-action="again"]');
+  await (await movedWindow).close();
+  await signIn.locator('#again-problem:not(:empty)').waitFor();
+  const closing = await signIn.locator('#again-problem').innerText();
+  const accessAfterClosing = await activeOrigins(signIn);
+  check(
+    'so is closing the window there',
+    closing === `Connecting was canceled. You’re still signed out of ${oldHost}.` &&
+      JSON.stringify(await stored(worker)) === asItWas &&
+      accessAfterClosing.includes(oldPattern),
+    `${closing} ${JSON.stringify(accessAfterClosing)}`,
+  );
+  await afterClick(signIn);
+  await approve(context, () => signIn.click('[data-action="again"]'));
+  await signIn.locator('#connected:not([hidden])').waitFor({ timeout: 20_000 });
+  state = await stored(worker);
+  check(
+    'allowed, it signs in there with the same client',
+    state.connection?.server.issuer === MARFA && state.connection.clientId === movedClient,
+    JSON.stringify(state.connection),
+  );
+  const afterSignIn = await activeOrigins(signIn);
+  check(
+    'and gives back the access to every port of the old address’s host',
+    JSON.stringify(afterSignIn) === JSON.stringify([marfaPattern]),
+    JSON.stringify(afterSignIn),
+  );
+  check(
+    'the old address is only ever asked where the Marfa signs in',
+    old.asked.length > 0 &&
+      old.asked.every((asked) => asked === 'GET /.well-known/oauth-authorization-server'),
+    old.asked.join(', '),
+  );
+  await postForm('/oauth/revoke', {
+    token: state.tokens?.refresh_token ?? '',
+    client_id: state.connection?.clientId ?? '',
+  });
 } finally {
   await context?.close();
   notMarfa.close();
+  old.server.close();
   redirecting.close();
   await rm(root, { recursive: true, force: true });
 }

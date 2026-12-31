@@ -36,3 +36,15 @@ export function shownAddress(origin: string): string {
 export function originPattern(origin: string): string {
   return `${origin}/*`;
 }
+
+/**
+ * The origin whose access to remove once `origin` is done with, or `null` when `kept` needs that access. A pattern
+ * without a port matches every port, and Chrome removes every granted pattern it matches along with it.
+ */
+export function accessToGiveBack(origin: string, kept: string | null): string | null {
+  const covers = (other: string) => `${kept ?? ''}:`.startsWith(`${other}:`);
+  const { protocol, hostname } = new URL(origin);
+  const everyPort = `${protocol}//${hostname}`;
+  if (!covers(everyPort)) return everyPort;
+  return covers(origin) ? null : origin;
+}

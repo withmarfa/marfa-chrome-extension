@@ -54,7 +54,9 @@ To highlight on any page, the extension needs access to all sites. Click **Allow
 
 To disconnect, open Settings (right-click the icon, then **Options**) and click **Disconnect**. Your Marfa stops letting the extension in. If your Marfa doesn't confirm it, Settings says so: remove Marfa for Chrome from your Marfa's apps too.
 
-If your Marfa moves to a new address, open Settings and click **Change Address…**. The extension signs out of the old address and opens the Connect page, where you enter the new one. If the old address doesn't confirm the sign-out, Settings says so: remove Marfa for Chrome from the apps of your Marfa at that address too.
+If your Marfa moves to a new address, your sign-in ends. Click **Sign In Again**. The extension names the new address; click **Sign In Again** once more, and choose **Allow** when Chrome asks to let the extension reach it.
+
+If the old address no longer answers, open Settings and click **Change Address…**. The extension signs out of the old address and opens the Connect page, where you enter the new one. If the old address doesn't confirm the sign-out, Settings says so: remove Marfa for Chrome from the apps of your Marfa at that address too.
 
 ### What the extension asks your Marfa for
 
@@ -79,7 +81,7 @@ The extension holds no access to any site when you install it. It asks Chrome fo
 | `activeTab`                          | Reads the page you act on, when you click the icon, use the context menu or press a shortcut.                                                   |
 | `scripting`                          | Runs the extension's own scripts in that page, to read its title, address, selection and article text, and to show your highlights.             |
 | `contextMenus`                       | Adds **Marfa for Chrome** to the context menu.                                                                                                  |
-| Access to your Marfa's address       | Sends what you save to your Marfa. Asked for when you connect.                                                                                  |
+| Access to your Marfa's address       | Sends what you save to your Marfa. Asked for when you connect, and again if your Marfa moves.                                                   |
 | Access to all sites, if you allow it | Shows your highlights and the highlight bar on every page you open, and a check mark on the icon for a page you saved. Turn it off in Settings. |
 
 ## Privacy

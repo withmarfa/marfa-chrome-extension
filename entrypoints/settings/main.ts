@@ -1,7 +1,7 @@
 import { browser } from 'wxt/browser';
 import { disconnectedNote, initialOf } from '../../lib/account';
 import { shownAddress } from '../../lib/address';
-import { allowTypes, signInAgain } from '../../lib/connect-flow';
+import { sameConnection, signIn, wordsAfter, type Outcome } from '../../lib/connect-flow';
 import { find } from '../../lib/dom';
 import { glyph, typeGlyph } from '../../lib/glyphs';
 import { Later } from '../../lib/later';
@@ -9,7 +9,6 @@ import type { KindView } from '../../lib/mapping';
 import { ask, AskError } from '../../lib/messages';
 import { ALL_SITES, pageDeps, removeAllSites } from '../../lib/page-deps';
 import type { Collection, TagCount } from '../../lib/pickers';
-import { wordsFor } from '../../lib/problems';
 import type { Status } from '../../lib/session';
 import {
   COLORS,
@@ -58,6 +57,12 @@ let viewsProblem: string | null = null;
 let collections: Collection[] | null = null;
 let tags: TagCount[] = [];
 let allSites = false;
+/** Where the connected Marfa said it signs in, for the next click to ask Chrome for, and the line that says so. */
+let moved: {
+  to: Extract<Outcome, { kind: 'needs-access' }>;
+  line: HTMLElement;
+  button: string;
+} | null = null;
 const showAll = new Set<Kind>();
 let listScroll = 0;
 
@@ -155,14 +160,33 @@ button('change-address').addEventListener('click', (event) => {
   })();
 });
 
+async function settle(outcome: Outcome, line: HTMLElement, button: string): Promise<void> {
+  // `status` can be behind the connection the worker has just signed in for.
+  connectionIs(await ask({ kind: 'status' }));
+  moved = outcome.kind === 'needs-access' ? { to: outcome, line, button } : null;
+  if (outcome.kind !== 'connected') line.textContent = wordsAfter(outcome, button, status);
+}
+
+function connectionIs(now: Status): void {
+  if (moved !== null) {
+    const { to, line, button } = moved;
+    const same = sameConnection(status, now);
+    if (line.textContent === wordsAfter(to, button, status)) {
+      line.textContent = same ? wordsAfter(to, button, now) : '';
+    }
+    if (!same) moved = null;
+  }
+  status = now;
+}
+
 button('again').addEventListener('click', (event) => {
   const control = event.currentTarget as HTMLButtonElement;
   control.disabled = true;
   note.textContent = '';
   void (async () => {
     try {
-      const outcome = await signInAgain(pageDeps);
-      if (outcome.kind === 'problem') note.textContent = wordsFor(outcome.problem);
+      const outcome = await signIn({ purpose: 'again', origin: moved?.to.origin }, pageDeps);
+      await settle(outcome, note, 'Sign In Again');
     } finally {
       control.disabled = false;
       await refresh();
@@ -367,9 +391,12 @@ function renderKind(kind: Kind): void {
         kindNote.textContent = '';
         void (async () => {
           try {
-            await flushAll();
-            const outcome = await allowTypes([type], pageDeps);
-            if (outcome.kind === 'problem') kindNote.textContent = wordsFor(outcome.problem);
+            // Chrome asks for an address only during the click, so nothing is awaited before `signIn`.
+            const [outcome] = await Promise.all([
+              signIn({ purpose: 'more', types: [type], origin: moved?.to.origin }, pageDeps),
+              flushAll(),
+            ]);
+            await settle(outcome, kindNote, 'Allow in Marfa');
           } catch (error) {
             kindNote.textContent = allowProblem(error);
           } finally {
@@ -470,7 +497,7 @@ function refresh(): Promise<void> {
       let seen: number;
       do {
         seen = asked;
-        status = await ask({ kind: 'status' });
+        connectionIs(await ask({ kind: 'status' }));
         const latest = await loadSettings(sync);
         const kinds = { ...latest.kinds };
         for (const kind of KINDS) {

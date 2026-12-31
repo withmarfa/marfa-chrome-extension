@@ -1,5 +1,5 @@
-import { parseAddress } from './address';
-import { ProblemError, type Problem } from './problems';
+import { parseAddress, shownAddress } from './address';
+import { ProblemError, wordsFor, type Problem } from './problems';
 import type { Begin, Began, Status } from './session';
 
 export interface FlowDeps {
@@ -28,61 +28,57 @@ function problemOf(error: unknown): Problem {
   throw error;
 }
 
-function secureTwin(origin: string): string {
-  return origin.replace(/^http:/, 'https:');
+async function approve(begin: Begin, deps: FlowDeps): Promise<Outcome> {
+  try {
+    const began = await deps.begin(begin);
+    if ('needsAccess' in began) return { kind: 'needs-access', origin: began.needsAccess };
+    const answer = await deps.launch(began.url);
+    return { kind: 'connected', status: await deps.finish(answer) };
+  } catch (error) {
+    return { kind: 'problem', problem: problemOf(error) };
+  }
 }
 
-function reachedAt(outcome: Outcome): string | null {
-  if (outcome.kind === 'needs-access') return outcome.origin;
-  if (outcome.kind === 'connected' && outcome.status.state !== 'none') return outcome.status.origin;
-  return null;
-}
-
-async function approve(deps: FlowDeps, begin: Begin): Promise<Outcome> {
-  const began = await deps.begin(begin);
-  if ('needsAccess' in began) return { kind: 'needs-access', origin: began.needsAccess };
-  const answer = await deps.launch(began.url);
-  return { kind: 'connected', status: await deps.finish(answer) };
+/**
+ * Signs in for `begin`. Chrome asks for the address it names first, so call it from the click that asks, before
+ * anything is awaited. Access given here is given back unless the sign-in succeeds.
+ */
+export async function signIn(begin: Begin, deps: FlowDeps): Promise<Outcome> {
+  const { origin } = begin;
+  if (origin === undefined) return approve(begin, deps);
+  const had = deps.hadAccess(origin);
+  const granted = deps.requestAccess(origin);
+  const hadBefore = await had;
+  if (!(await granted)) return { kind: 'problem', problem: { kind: 'access-refused', origin } };
+  const outcome = await approve(begin, deps);
+  if (!hadBefore && outcome.kind !== 'connected') await deps.removeAccess(origin);
+  return outcome;
 }
 
 /** Connects to the Marfa at the address the owner typed. Call it from the click that asks. */
 export async function connect(text: string, deps: FlowDeps): Promise<Outcome> {
   const parsed = parseAddress(text);
   if ('problem' in parsed) return { kind: 'problem', problem: { kind: parsed.problem } };
-  const { origin } = parsed;
-  const had = deps.hadAccess(origin);
-  const granted = deps.requestAccess(origin);
-  const hadBefore = await had;
-  if (!(await granted)) return { kind: 'problem', problem: { kind: 'access-refused', origin } };
-  try {
-    const outcome = await approve(deps, { purpose: 'connect', origin });
-    if (!hadBefore && origin.startsWith('http:') && reachedAt(outcome) === secureTwin(origin)) {
-      await deps.removeAccess(origin);
-    }
-    return outcome;
-  } catch (error) {
-    const problem = problemOf(error);
-    if (!hadBefore && (problem.kind === 'not-marfa' || problem.kind === 'unreachable')) {
-      await deps.removeAccess(origin);
-    }
-    return { kind: 'problem', problem };
-  }
+  return signIn({ purpose: 'connect', origin: parsed.origin }, deps);
 }
 
-/** Signs in again to the Marfa the extension is connected to, keeping its address. */
-export async function signInAgain(deps: FlowDeps): Promise<Outcome> {
-  try {
-    return await approve(deps, { purpose: 'again' });
-  } catch (error) {
-    return { kind: 'problem', problem: problemOf(error) };
-  }
+/** Whether the connection is still the one it was `before`, so that an address its Marfa named still counts. */
+export function sameConnection(before: Status, now: Status): boolean {
+  return before.state !== 'none' && now.state !== 'none' && before.origin === now.origin;
 }
 
-/** Asks Marfa to let the extension write items of `types` too, by signing in again for them. */
-export async function allowTypes(types: string[], deps: FlowDeps): Promise<Outcome> {
-  try {
-    return await approve(deps, { purpose: 'more', types });
-  } catch (error) {
-    return { kind: 'problem', problem: problemOf(error) };
+/** What a page says once the sign-in that `button` starts has stopped: why, and that `kept` is as it was. */
+export function wordsAfter(
+  outcome: Exclude<Outcome, { kind: 'connected' }>,
+  button: string,
+  kept?: Status,
+): string {
+  if (outcome.kind === 'needs-access') {
+    const next = kept?.state === 'lapsed' ? 'Sign In Again' : button;
+    return `Your Marfa signs in at ${shownAddress(outcome.origin)}. Click ${next} to let Marfa for Chrome reach it.`;
   }
+  const words = wordsFor(outcome.problem);
+  if (kept === undefined || kept.state === 'none') return words;
+  const still = kept.state === 'connected' ? 'connected to' : 'signed out of';
+  return `${words} You’re still ${still} ${shownAddress(kept.origin)}.`;
 }

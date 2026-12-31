@@ -36,3 +36,8 @@ export function shownAddress(origin: string): string {
 export function originPattern(origin: string): string {
   return `${origin}/*`;
 }
+
+/** Whether access to `origin` is access to `other` too: a pattern without a port matches every port. */
+export function covers(origin: string, other: string): boolean {
+  return `${other}:`.startsWith(`${origin}:`);
+}

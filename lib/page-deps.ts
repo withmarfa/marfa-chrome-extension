@@ -1,17 +1,22 @@
 import { browser } from 'wxt/browser';
-import { originPattern } from './address';
+import { covers, originPattern } from './address';
 import type { FlowDeps } from './connect-flow';
 import { ask } from './messages';
 
 export const ALL_SITES = { origins: ['<all_urls>'] };
+
+export async function removeAccess(origin: string): Promise<void> {
+  // Refused for access the manifest grants at install, which this access never is outside a test.
+  await browser.permissions.remove({ origins: [originPattern(origin)] }).catch(() => false);
+}
 
 /** The flow's dependencies in an extension page: Chrome's prompts here, everything else in the worker. */
 export const pageDeps: FlowDeps = {
   hadAccess: (origin) => browser.permissions.contains({ origins: [originPattern(origin)] }),
   requestAccess: (origin) => browser.permissions.request({ origins: [originPattern(origin)] }),
   removeAccess: async (origin) => {
-    // Refused for access the manifest grants at install, which this access never is outside a test.
-    await browser.permissions.remove({ origins: [originPattern(origin)] }).catch(() => false);
+    const status = await ask({ kind: 'status' });
+    if (status.state === 'none' || !covers(origin, status.origin)) await removeAccess(origin);
   },
   begin: (begin) => ask({ kind: 'begin', begin }),
   launch: async (url) => {

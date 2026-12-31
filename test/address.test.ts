@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseAddress, shownAddress } from '../lib/address';
+import { covers, parseAddress, shownAddress } from '../lib/address';
 
 describe('parseAddress', () => {
   it.each([
@@ -33,5 +33,17 @@ describe('shownAddress', () => {
     expect(shownAddress('https://marfa.example.com')).toBe('marfa.example.com');
     expect(shownAddress('http://localhost:8600')).toBe('localhost:8600');
     expect(shownAddress('http://192.168.1.20:8600')).toBe('http://192.168.1.20:8600');
+  });
+});
+
+describe('covers', () => {
+  it.each([
+    ['https://marfa.example.com', 'https://marfa.example.com', true],
+    ['https://marfa.example.com', 'https://marfa.example.com:8443', true],
+    ['https://marfa.example.com:8443', 'https://marfa.example.com', false],
+    ['http://marfa.example.com', 'https://marfa.example.com', false],
+    ['https://marfa.example.com', 'https://marfa.example.community', false],
+  ])('access to %s gives access to %s: %s', (origin, other, covered) => {
+    expect(covers(origin, other)).toBe(covered);
   });
 });

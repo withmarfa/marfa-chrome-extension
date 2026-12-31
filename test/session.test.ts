@@ -1,14 +1,16 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProblemError } from '../lib/problems';
 import { FIRST_SCOPES } from '../lib/scopes';
-import { Session, SignedOutError, type SessionDeps } from '../lib/session';
-import { DISCOVERY, fakeFetch, json, MARFA, MemoryArea } from './fakes';
+import { Session, SignedOutError, type Begin, type SessionDeps } from '../lib/session';
+import { fakeFetch, json, MARFA, MemoryArea, metadata } from './fakes';
 
+const MOVED = 'https://new.example.com';
 const REDIRECT = 'https://mkcmhkdbkmdahgcomfagibpelcbfande.chromiumapp.org/';
 const HOUR = 3_600_000;
 
 /** A Marfa that rotates refresh tokens and ends the chain when one is used twice, as the contract says. */
 class FakeMarfa {
+  signInAddress = MARFA;
   clients = 0;
   refreshes = 0;
   live = new Set<string>();
@@ -18,13 +20,17 @@ class FakeMarfa {
   forgotten = new Set<string>();
   profileStatus = 200;
   tokenAnswer: (() => Response) | null = null;
+  /** The newest refresh token. The client remembers each one it spent, so no two tests share one. */
+  refreshToken = '';
   private serial = 0;
   readonly requests: string[] = [];
 
   handle = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
-    this.requests.push(`${request.method} ${url.pathname}`);
-    if (url.pathname === '/.well-known/oauth-authorization-server') return json(DISCOVERY);
+    this.requests.push(`${request.method} ${url.href}`);
+    if (url.pathname === '/.well-known/oauth-authorization-server') {
+      return json(metadata(this.signInAddress));
+    }
     if (url.pathname === '/oauth/register') {
       this.clients++;
       return json({ client_id: `client-${String(this.clients)}` }, 201);
@@ -80,15 +86,15 @@ class FakeMarfa {
     }
     this.serial++;
     const access = `marfa_at_${String(this.serial)}`;
-    const refresh = `refresh_${String(this.serial)}`;
+    this.refreshToken = `refresh_${crypto.randomUUID()}`;
     for (const old of [...this.live].filter((token) => token.startsWith('marfa_at_'))) {
       this.live.delete(old);
     }
     this.live.add(access);
-    this.live.add(refresh);
+    this.live.add(this.refreshToken);
     return json({
       access_token: access,
-      refresh_token: refresh,
+      refresh_token: this.refreshToken,
       expires_in: 3600,
       scope: form.get('code')?.replace(/^for /, '') ?? FIRST_SCOPES.join(' '),
     });
@@ -97,7 +103,7 @@ class FakeMarfa {
 
 let marfa: FakeMarfa;
 let local: MemoryArea;
-let clock: number;
+let givenBack: string[];
 
 function deps(overrides: Partial<SessionDeps> = {}): SessionDeps {
   return {
@@ -105,36 +111,56 @@ function deps(overrides: Partial<SessionDeps> = {}): SessionDeps {
     local,
     pending: new MemoryArea(),
     locks: navigator.locks,
-    now: () => clock,
     redirectUri: REDIRECT,
-    hasAccess: () => Promise.resolve(true),
+    allSites: () => Promise.resolve(false),
+    removeAccess: (origin) => {
+      givenBack.push(origin);
+      return Promise.resolve();
+    },
     ...overrides,
   };
 }
+
+const unanswered = () =>
+  deps({
+    fetch: () => Promise.reject(new TypeError('Failed to fetch')),
+  });
 
 /** Plays Marfa's approval page: it sends the browser back with a code for the state and scope it was given. */
 function approved(url: string): string {
   const asked = new URL(url).searchParams;
   const code = `for ${asked.get('scope') ?? ''}`;
-  return `${REDIRECT}?${new URLSearchParams({ code, state: asked.get('state') ?? '', iss: MARFA }).toString()}`;
+  const iss = new URL(url).origin;
+  return `${REDIRECT}?${new URLSearchParams({ code, state: asked.get('state') ?? '', iss }).toString()}`;
+}
+
+/** Starts an approval, and answers the address of Marfa's page it opens. */
+async function opened(session: Session, request: Begin): Promise<URL> {
+  const began = await session.begin(request);
+  if (!('url' in began)) throw new Error('No approval was started.');
+  return new URL(began.url);
 }
 
 async function connected(session = new Session(deps())): Promise<Session> {
-  const began = await session.begin({ purpose: 'connect', origin: MARFA });
-  if (!('url' in began)) throw new Error('No approval was started.');
-  await session.finish(approved(began.url));
+  const page = await opened(session, { purpose: 'connect', origin: MARFA });
+  await session.finish(approved(page.href));
   return session;
 }
 
 async function expire(): Promise<void> {
-  const { tokens } = (await local.get('tokens')) as { tokens: { expiresAt: number } };
-  await local.set({ tokens: { ...tokens, expiresAt: clock } });
+  const { tokens } = (await local.get('tokens')) as { tokens: object };
+  await local.set({ tokens: { ...tokens, expires_at: 0 } });
 }
 
 beforeEach(() => {
+  vi.useFakeTimers({ now: 1_800_000_000_000, toFake: ['Date'] });
   marfa = new FakeMarfa();
   local = new MemoryArea();
-  clock = 1_800_000_000_000;
+  givenBack = [];
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe('connecting', () => {
@@ -147,70 +173,70 @@ describe('connecting', () => {
       scope: FIRST_SCOPES.join(' '),
     });
     expect(local.items.get('tokens')).toMatchObject({
-      refreshToken: 'refresh_1',
-      expiresAt: clock + HOUR,
+      refresh_token: marfa.refreshToken,
+      expires_at: Date.now() + HOUR,
     });
     expect(local.items.get('lastAddress')).toBe(MARFA);
   });
 
-  it('asks for the issuer’s address first when the Marfa signs in elsewhere', async () => {
-    const elsewhere = 'https://signin.example.com';
-    const document = { ...DISCOVERY, issuer: elsewhere };
-    for (const key of [
-      'authorization_endpoint',
-      'token_endpoint',
-      'registration_endpoint',
-    ] as const) {
-      document[key] = DISCOVERY[key].replace(MARFA, elsewhere);
-    }
-    const session = new Session(
-      deps({
-        fetch: fakeFetch(() => json(document)).fetch,
-        hasAccess: () => Promise.resolve(false),
-      }),
-    );
+  it('asks for the address the Marfa signs in at first when that is another one', async () => {
+    marfa.signInAddress = MOVED;
+    const session = new Session(deps());
     expect(await session.begin({ purpose: 'connect', origin: MARFA })).toEqual({
-      needsAccess: elsewhere,
+      needsAccess: MOVED,
     });
+    expect(marfa.requests).toHaveLength(1);
   });
 
-  it('tries the https address when the http one redirects, asking for its access first', async () => {
+  it('asks for the https address when the http one redirects', async () => {
     const plain = MARFA.replace('https:', 'http:');
-    const handle = (request: Request) =>
-      request.url.startsWith('http:')
-        ? new Response(null, {
-            status: 301,
-            headers: { Location: request.url.replace('http:', 'https:') },
-          })
-        : marfa.handle(request);
-    const asking = new Session(
-      deps({ fetch: fakeFetch(handle).fetch, hasAccess: () => Promise.resolve(false) }),
-    );
-    expect(await asking.begin({ purpose: 'connect', origin: plain })).toEqual({
+    const redirect = new Response(null, { status: 301, headers: { Location: `${MARFA}/` } });
+    const session = new Session(deps({ fetch: () => Promise.resolve(redirect) }));
+    expect(await session.begin({ purpose: 'connect', origin: plain })).toEqual({
       needsAccess: MARFA,
     });
-    const allowed = new Session(deps({ fetch: fakeFetch(handle).fetch }));
-    const began = await allowed.begin({ purpose: 'connect', origin: plain });
-    if (!('url' in began)) throw new Error('No approval was started.');
-    expect(began.url.startsWith(`${MARFA}/oauth/authorize?`)).toBe(true);
   });
 
   it('keeps a Marfa that serves plain http', async () => {
     const lan = 'http://192.168.1.20:8080';
-    const document = Object.fromEntries(
-      Object.entries(DISCOVERY).map(([key, value]) => [
-        key,
-        typeof value === 'string' ? value.replace(MARFA, lan) : value,
-      ]),
-    );
-    const handle = (request: Request) =>
-      request.url.endsWith('/oauth/register')
-        ? json({ client_id: 'client-1' }, 201)
-        : json(document);
-    const session = new Session(deps({ fetch: fakeFetch(handle).fetch }));
-    const began = await session.begin({ purpose: 'connect', origin: lan });
-    if (!('url' in began)) throw new Error('No approval was started.');
-    expect(began.url.startsWith(`${lan}/oauth/authorize?`)).toBe(true);
+    marfa.signInAddress = lan;
+    const page = await opened(new Session(deps()), { purpose: 'connect', origin: lan });
+    expect(page.origin).toBe(lan);
+  });
+
+  it('finishes in a worker Chrome started again, forgetting the approval before the code is sent', async () => {
+    const pending = new MemoryArea();
+    let kept: number | null = null;
+    const fetch = fakeFetch((request) => {
+      if (request.url.endsWith('/oauth/token')) kept = pending.items.size;
+      return marfa.handle(request);
+    }).fetch;
+    const page = await opened(new Session(deps({ pending, fetch })), {
+      purpose: 'connect',
+      origin: MARFA,
+    });
+    const status = await new Session(deps({ pending, fetch })).finish(approved(page.href));
+    expect(status.state).toBe('connected');
+    expect(kept).toBe(0);
+  });
+
+  it('reads a connection stored in another shape as none, keeping its address', async () => {
+    await local.set({
+      connection: {
+        status: 'connected',
+        discovery: { issuer: MARFA, tokenEndpoint: `${MARFA}/oauth/token` },
+        clientId: 'client-0',
+        username: 'mira',
+        scope: FIRST_SCOPES.join(' '),
+      },
+      tokens: { accessToken: 'marfa_at_0', refreshToken: 'refresh_0', expiresAt: Infinity },
+      lastAddress: MARFA,
+    });
+    const session = new Session(deps());
+    expect(await session.status()).toEqual({ state: 'none', lastAddress: MARFA });
+    await expect(session.accessToken()).rejects.toEqual(new SignedOutError(false));
+    await connected(session);
+    expect(await session.accessToken()).toBe('marfa_at_1');
   });
 
   it('refuses a redirect from an https address', async () => {
@@ -248,25 +274,26 @@ describe('connecting', () => {
 describe('the access token', () => {
   it('is used as it is while it is fresh', async () => {
     const session = await connected();
-    clock += HOUR - 120_000;
+    vi.setSystemTime(Date.now() + HOUR - 120_000);
     expect(await session.accessToken()).toBe('marfa_at_1');
     expect(marfa.refreshes).toBe(0);
   });
 
   it('is refreshed in the last minute, and the new pair is saved', async () => {
     const session = await connected();
-    clock += HOUR - 30_000;
+    vi.setSystemTime(Date.now() + HOUR - 30_000);
     expect(await session.accessToken()).toBe('marfa_at_2');
-    expect(local.items.get('tokens')).toMatchObject({ refreshToken: 'refresh_2' });
+    expect(local.items.get('tokens')).toMatchObject({ refresh_token: marfa.refreshToken });
   });
 
   it('is refreshed once for many callers in several contexts at the same time', async () => {
-    const pages = [
-      await connected(),
-      new Session(deps()),
-      new Session(deps()),
-      new Session(deps()),
-    ];
+    const pages = [await connected()];
+    for (let copy = 0; copy < 3; copy++) {
+      // A context loads its own copy of the client, which shares a refresh only within that copy.
+      vi.resetModules();
+      const { Session } = await import('../lib/session');
+      pages.push(new Session(deps()));
+    }
     await expire();
     const tokens = await Promise.all(
       pages.flatMap((page) => [page.accessToken(), page.accessToken()]),
@@ -288,31 +315,21 @@ describe('the access token', () => {
   });
 
   it('keeps the tokens when Marfa does not answer, and refreshes with them later', async () => {
-    let down = true;
-    const fetch = fakeFetch((request) => {
-      if (down) throw new TypeError('Failed to fetch');
-      return marfa.handle(request);
-    }).fetch;
-    const session = await connected(new Session(deps()));
-    const offline = new Session(deps({ fetch }));
+    const session = await connected();
     await expire();
-    await expect(offline.accessToken()).rejects.toEqual(
+    await expect(new Session(unanswered()).accessToken()).rejects.toEqual(
       new ProblemError({ kind: 'unreachable', origin: MARFA }),
     );
     expect((await session.status()).state).toBe('connected');
-    down = false;
-    expect(await offline.accessToken()).toBe('marfa_at_2');
+    expect(await session.accessToken()).toBe('marfa_at_2');
   });
 
-  it('lapses and forgets the client when Marfa no longer knows it', async () => {
+  it('lapses when Marfa no longer knows the client', async () => {
     const session = await connected();
     await expire();
     marfa.forgotten.add('client-1');
     await expect(session.accessToken()).rejects.toEqual(new SignedOutError(true));
-    expect(local.items.get('connection')).toMatchObject({ status: 'lapsed', clientId: '' });
-    const began = await session.begin({ purpose: 'again' });
-    if (!('url' in began)) throw new Error('No approval was started.');
-    expect(new URL(began.url).searchParams.get('client_id')).toBe('client-2');
+    expect((await session.status()).state).toBe('lapsed');
   });
 
   it.each([
@@ -349,7 +366,7 @@ describe('the access token', () => {
       new ProblemError({ kind: 'unreachable', origin: MARFA }),
     );
     expect((await session.status()).state).toBe('connected');
-    expect(local.items.get('tokens')).toMatchObject({ refreshToken: 'refresh_1' });
+    expect(local.items.get('tokens')).toMatchObject({ refresh_token: marfa.refreshToken });
   });
 
   it('is refused with no connection', async () => {
@@ -410,44 +427,42 @@ describe('signing in again and asking for more', () => {
     await expire();
     marfa.live.clear();
     await session.accessToken().catch(() => undefined);
-    const began = await session.begin({ purpose: 'again' });
-    if (!('url' in began)) throw new Error('No approval was started.');
-    expect(new URL(began.url).searchParams.get('client_id')).toBe('client-1');
-    await session.finish(approved(began.url));
+    const page = await opened(session, { purpose: 'again' });
+    expect(page.searchParams.get('client_id')).toBe('client-1');
+    await session.finish(approved(page.href));
     expect((await session.status()).state).toBe('connected');
     expect(marfa.clients).toBe(1);
+    expect(givenBack).toEqual([]);
   });
 
-  it('keeps the client when the window is closed on signing in again', async () => {
-    const session = await connected();
-    await session.begin({ purpose: 'again' });
-    await expect(session.finish(null)).rejects.toEqual(new ProblemError({ kind: 'canceled' }));
-    const began = await session.begin({ purpose: 'again' });
-    if (!('url' in began)) throw new Error('No approval was started.');
-    expect(new URL(began.url).searchParams.get('client_id')).toBe('client-1');
-    expect(marfa.clients).toBe(1);
-  });
-
-  it('registers anew when Marfa no longer knows the client, and keeps the new one through a cancel', async () => {
-    const session = await connected();
-    marfa.forgotten.add('client-1');
-    await session.begin({ purpose: 'again' });
-    await expect(session.finish(null)).rejects.toBeInstanceOf(ProblemError);
-    const began = await session.begin({ purpose: 'again' });
-    if (!('url' in began)) throw new Error('No approval was started.');
-    expect(new URL(began.url).searchParams.get('client_id')).toBe('client-2');
-    expect(marfa.clients).toBe(2);
-    expect(marfa.revoked || marfa.revokedAccess).toBe(false);
-  });
+  it.each([{ purpose: 'again' }, { purpose: 'more', types: [] }] satisfies Begin[])(
+    'registers a new client only once Marfa says it no longer knows the old one: %o',
+    async (request) => {
+      const session = await connected();
+      const blocked = deps({
+        fetch: fakeFetch((request) =>
+          request.url.endsWith('/oauth/revoke')
+            ? new Response('{"error":"invalid_client"}', { status: 401 })
+            : marfa.handle(request),
+        ).fetch,
+      });
+      await expect(new Session(blocked).begin(request)).rejects.toEqual(
+        new ProblemError({ kind: 'unreachable', origin: MARFA }),
+      );
+      expect(marfa.clients).toBe(1);
+      marfa.forgotten.add('client-1');
+      const page = await opened(session, request);
+      expect(page.searchParams.get('client_id')).toBe('client-2');
+    },
+  );
 
   it('asks for one more type with the same client and keeps what was granted', async () => {
     const session = await connected();
-    const began = await session.begin({ purpose: 'more', types: ['user.reading'] });
-    if (!('url' in began)) throw new Error('No approval was started.');
-    const asked = new URL(began.url).searchParams;
+    const page = await opened(session, { purpose: 'more', types: ['user.reading'] });
+    const asked = page.searchParams;
     expect(asked.get('client_id')).toBe('client-1');
     expect(asked.get('scope')?.split(' ')).toEqual([...FIRST_SCOPES, 'user.reading:write']);
-    await session.finish(approved(began.url));
+    await session.finish(approved(page.href));
     expect(await session.status()).toMatchObject({
       username: 'mira',
       scope: expect.stringContaining('user.reading:write') as string,
@@ -457,7 +472,7 @@ describe('signing in again and asking for more', () => {
   it('keeps the connection as it was when asking for more is canceled', async () => {
     const session = await connected();
     await session.begin({ purpose: 'more', types: ['user.reading'] });
-    await expect(session.finish(null)).rejects.toBeInstanceOf(ProblemError);
+    await expect(session.finish(null)).rejects.toEqual(new ProblemError({ kind: 'canceled' }));
     expect(await session.status()).toMatchObject({
       state: 'connected',
       scope: FIRST_SCOPES.join(' '),
@@ -465,6 +480,66 @@ describe('signing in again and asking for more', () => {
     expect(await session.accessToken()).toBe('marfa_at_1');
   });
 });
+
+describe.each([
+  { purpose: 'again' },
+  { purpose: 'more', types: ['user.reading'] },
+] satisfies Begin[])(
+  'a Marfa that signs in at another address since it was connected: %o',
+  (request) => {
+    let session: Session;
+    let before: Map<string, unknown>;
+
+    beforeEach(async () => {
+      session = await connected();
+      before = structuredClone(local.items);
+      marfa.signInAddress = MOVED;
+      marfa.requests.length = 0;
+    });
+
+    it('is asked nothing at the new address until the owner allows it', async () => {
+      expect(await session.begin(request)).toEqual({ needsAccess: MOVED });
+      expect(marfa.requests).toEqual([`GET ${MARFA}/.well-known/oauth-authorization-server`]);
+      expect(local.items).toEqual(before);
+    });
+
+    it('signs in there with the client it knows, and gives back the old address’s access', async () => {
+      const page = await opened(session, { ...request, origin: MOVED });
+      expect(page.origin).toBe(MOVED);
+      expect(page.searchParams.get('client_id')).toBe('client-1');
+      expect(givenBack).toEqual([]);
+      expect(await session.finish(approved(page.href))).toMatchObject({
+        state: 'connected',
+        origin: MOVED,
+        username: 'mira',
+      });
+      expect(marfa.requests.filter((sent) => !sent.includes(MOVED))).toEqual([]);
+      expect(givenBack).toEqual([MARFA]);
+    });
+
+    it('keeps the old address’s access while all sites are allowed', async () => {
+      const everywhere = new Session(deps({ allSites: () => Promise.resolve(true) }));
+      const page = await opened(everywhere, { ...request, origin: MOVED });
+      await everywhere.finish(approved(page.href));
+      expect(givenBack).toEqual([]);
+    });
+
+    it('leaves the connection as it was when the window is closed or an address doesn’t answer', async () => {
+      await opened(session, { ...request, origin: MOVED });
+      await expect(session.finish(null)).rejects.toEqual(new ProblemError({ kind: 'canceled' }));
+      for (const [asked, origin] of [
+        [request, MARFA],
+        [{ ...request, origin: MOVED }, MOVED],
+      ] as const) {
+        await expect(new Session(unanswered()).begin(asked)).rejects.toEqual(
+          new ProblemError({ kind: 'unreachable', origin }),
+        );
+      }
+      expect(local.items).toEqual(before);
+      expect(givenBack).toEqual([]);
+    });
+  },
+);
 
 describe('disconnecting', () => {
   it('revokes at Marfa and forgets the tokens, keeping the address to connect again', async () => {
@@ -478,7 +553,7 @@ describe('disconnecting', () => {
   it('does not count Disconnect as confirmed without a refresh token to revoke', async () => {
     const session = await connected();
     const { tokens } = (await local.get('tokens')) as { tokens: object };
-    await local.set({ tokens: { ...tokens, refreshToken: null } });
+    await local.set({ tokens: { ...tokens, refresh_token: undefined } });
     expect(await session.disconnect()).toBe(false);
     expect(marfa.revokedAccess).toBe(true);
     expect((await session.status()).state).toBe('none');
@@ -488,34 +563,43 @@ describe('disconnecting', () => {
     const session = await connected();
     const sent = marfa.requests.length;
     expect(await session.disconnect({ forgetAddress: true })).toBe(true);
-    expect(marfa.requests.slice(sent)).toEqual(['POST /oauth/revoke']);
+    expect(marfa.requests.slice(sent)).toEqual([`POST ${MARFA}/oauth/revoke`]);
     expect(await session.status()).toEqual({ state: 'none', lastAddress: null });
     expect(local.items.size).toBe(0);
   });
 
   it('changes the address even when the old one cannot be reached', async () => {
     await connected();
-    const moved = new Session(
-      deps({
-        fetch: fakeFetch(() => {
-          throw new TypeError('Failed to fetch');
-        }).fetch,
-      }),
-    );
+    const moved = new Session(unanswered());
     expect(await moved.disconnect({ forgetAddress: true })).toBe(false);
     expect(await moved.status()).toEqual({ state: 'none', lastAddress: null });
   });
 
-  it('forgets the tokens even when Marfa cannot be reached, and says so', async () => {
+  it.each([
+    ['Marfa cannot be reached', unanswered],
+    [
+      'something else answers for Marfa',
+      () => deps({ fetch: () => Promise.resolve(new Response('Sign in to the Wi-Fi')) }),
+    ],
+  ])('forgets the tokens even when %s, and says so', async (_name, away) => {
     await connected();
-    const offline = new Session(
-      deps({
-        fetch: fakeFetch(() => {
-          throw new TypeError('Failed to fetch');
-        }).fetch,
-      }),
-    );
-    expect(await offline.disconnect()).toBe(false);
-    expect((await offline.status()).state).toBe('none');
+    const session = new Session(away());
+    expect(await session.disconnect()).toBe(false);
+    expect(local.items.has('tokens')).toBe(false);
+    expect((await session.status()).state).toBe('none');
+  });
+
+  it('waits for a refresh under way, and ends the approval with its new token', async () => {
+    const session = await connected();
+    await expire();
+    let disconnecting: Promise<boolean> | undefined;
+    const fetch = fakeFetch((request) => {
+      if (request.url.endsWith('/oauth/token')) disconnecting = session.disconnect();
+      return marfa.handle(request);
+    }).fetch;
+    expect(await new Session(deps({ fetch })).accessToken()).toBe('marfa_at_2');
+    expect(await disconnecting).toBe(true);
+    expect(marfa.revoked).toBe(true);
+    expect(local.items.has('tokens')).toBe(false);
   });
 });

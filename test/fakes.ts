@@ -46,15 +46,17 @@ export function json(body: unknown, status = 200, headers: Record<string, string
 
 export const MARFA = 'https://marfa.example.com';
 
-export const DISCOVERY = {
-  issuer: MARFA,
-  authorization_endpoint: `${MARFA}/oauth/authorize`,
-  token_endpoint: `${MARFA}/oauth/token`,
-  registration_endpoint: `${MARFA}/oauth/register`,
-  revocation_endpoint: `${MARFA}/oauth/revoke`,
+/** The authorization server metadata of a Marfa whose sign-in address is `issuer`. */
+export const metadata = (issuer: string) => ({
+  issuer,
+  authorization_endpoint: `${issuer}/oauth/authorize`,
+  token_endpoint: `${issuer}/oauth/token`,
+  registration_endpoint: `${issuer}/oauth/register`,
+  revocation_endpoint: `${issuer}/oauth/revoke`,
   response_types_supported: ['code'],
   code_challenge_methods_supported: ['S256'],
-};
+  scopes_supported: ['offline_access'],
+});
 
 /** A `Marfa` that answers from `handler`, through the real client, and keeps every request it was sent. */
 export function testMarfa(handler: Handler) {

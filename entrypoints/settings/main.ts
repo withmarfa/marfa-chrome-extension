@@ -1,7 +1,7 @@
 import { browser } from 'wxt/browser';
 import { disconnectedNote, initialOf } from '../../lib/account';
 import { shownAddress } from '../../lib/address';
-import { allowTypes, signInAgain } from '../../lib/connect-flow';
+import { signIn, wordsAfter, type Outcome } from '../../lib/connect-flow';
 import { find } from '../../lib/dom';
 import { glyph, typeGlyph } from '../../lib/glyphs';
 import { Later } from '../../lib/later';
@@ -9,7 +9,6 @@ import type { KindView } from '../../lib/mapping';
 import { ask, AskError } from '../../lib/messages';
 import { ALL_SITES, pageDeps, removeAllSites } from '../../lib/page-deps';
 import type { Collection, TagCount } from '../../lib/pickers';
-import { wordsFor } from '../../lib/problems';
 import type { Status } from '../../lib/session';
 import {
   COLORS,
@@ -58,6 +57,8 @@ let viewsProblem: string | null = null;
 let collections: Collection[] | null = null;
 let tags: TagCount[] = [];
 let allSites = false;
+/** Where the owner's Marfa said it signs in, for the next click to ask Chrome for. */
+let movedTo: string | undefined;
 const showAll = new Set<Kind>();
 let listScroll = 0;
 
@@ -155,14 +156,18 @@ button('change-address').addEventListener('click', (event) => {
   })();
 });
 
+function settle(outcome: Outcome, line: HTMLElement, button: string): void {
+  movedTo = outcome.kind === 'needs-access' ? outcome.origin : undefined;
+  if (outcome.kind !== 'connected') line.textContent = wordsAfter(outcome, button, status);
+}
+
 button('again').addEventListener('click', (event) => {
   const control = event.currentTarget as HTMLButtonElement;
   control.disabled = true;
   note.textContent = '';
   void (async () => {
     try {
-      const outcome = await signInAgain(pageDeps);
-      if (outcome.kind === 'problem') note.textContent = wordsFor(outcome.problem);
+      settle(await signIn({ purpose: 'again', origin: movedTo }, pageDeps), note, 'Sign In Again');
     } finally {
       control.disabled = false;
       await refresh();
@@ -367,9 +372,12 @@ function renderKind(kind: Kind): void {
         kindNote.textContent = '';
         void (async () => {
           try {
-            await flushAll();
-            const outcome = await allowTypes([type], pageDeps);
-            if (outcome.kind === 'problem') kindNote.textContent = wordsFor(outcome.problem);
+            // Chrome asks for an address only during the click, so nothing is awaited before `signIn`.
+            const [outcome] = await Promise.all([
+              signIn({ purpose: 'more', types: [type], origin: movedTo }, pageDeps),
+              flushAll(),
+            ]);
+            settle(outcome, kindNote, 'Allow in Marfa');
           } catch (error) {
             kindNote.textContent = allowProblem(error);
           } finally {

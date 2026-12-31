@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { allowTypes, connect, signInAgain, type FlowDeps } from '../lib/connect-flow';
+import { connect, signIn, wordsAfter, type FlowDeps, type Outcome } from '../lib/connect-flow';
 import { ProblemError } from '../lib/problems';
-import type { Status } from '../lib/session';
+import type { Begin, Status } from '../lib/session';
 
 const MARFA = 'https://marfa.example.com';
+const MOVED = 'https://new.example.com';
 const CONNECTED: Status = { state: 'connected', origin: MARFA, username: 'mira', scope: '' };
 
 function flow(overrides: Partial<FlowDeps> = {}) {
@@ -39,6 +40,7 @@ describe('connect', () => {
     expect(calls).toEqual(['hadAccess', `requestAccess ${MARFA}`]);
     expect(await outcome).toEqual({ kind: 'connected', status: CONNECTED });
     expect(deps.begin).toHaveBeenCalledWith({ purpose: 'connect', origin: MARFA });
+    expect(deps.removeAccess).not.toHaveBeenCalled();
   });
 
   it('names an address it cannot read without asking Chrome', async () => {
@@ -56,24 +58,29 @@ describe('connect', () => {
     expect(deps.begin).not.toHaveBeenCalled();
   });
 
-  it('gives back access it was just given to an address that is not a Marfa', async () => {
-    const { deps } = flow({
-      begin: () => Promise.reject(new ProblemError({ kind: 'not-marfa', origin: MARFA })),
-    });
-    expect(await connect(MARFA, deps)).toEqual({
-      kind: 'problem',
-      problem: { kind: 'not-marfa', origin: MARFA },
-    });
-    expect(deps.removeAccess).toHaveBeenCalledWith(MARFA);
-  });
-
-  it('keeps access Chrome had already given', async () => {
-    const { deps } = flow({
-      hadAccess: () => Promise.resolve(true),
-      begin: () => Promise.reject(new ProblemError({ kind: 'unreachable', origin: MARFA })),
-    });
-    await connect(MARFA, deps);
-    expect(deps.removeAccess).not.toHaveBeenCalled();
+  it.each<[string, Partial<FlowDeps>, Outcome]>([
+    [
+      'the address is not a Marfa',
+      { begin: () => Promise.reject(new ProblemError({ kind: 'not-marfa', origin: MARFA })) },
+      { kind: 'problem', problem: { kind: 'not-marfa', origin: MARFA } },
+    ],
+    [
+      'the window is closed',
+      { finish: () => Promise.reject(new ProblemError({ kind: 'canceled' })) },
+      { kind: 'problem', problem: { kind: 'canceled' } },
+    ],
+    [
+      'the Marfa signs in elsewhere',
+      { begin: () => Promise.resolve({ needsAccess: MOVED }) },
+      { kind: 'needs-access', origin: MOVED },
+    ],
+  ])('gives back the access it was just given when %s', async (_name, overrides, outcome) => {
+    const { deps } = flow(overrides);
+    expect(await connect(MARFA, deps)).toEqual(outcome);
+    expect(deps.removeAccess).toHaveBeenCalledExactlyOnceWith(MARFA);
+    const { deps: before } = flow({ ...overrides, hadAccess: () => Promise.resolve(true) });
+    expect(await connect(MARFA, before)).toEqual(outcome);
+    expect(before.removeAccess).not.toHaveBeenCalled();
   });
 
   it('reads a problem the worker sent back', async () => {
@@ -83,72 +90,53 @@ describe('connect', () => {
     });
     expect(await connect(MARFA, deps)).toEqual({ kind: 'problem', problem: { kind: 'canceled' } });
   });
-
-  it('answers the address to ask for when the Marfa signs in elsewhere', async () => {
-    const { deps } = flow({
-      begin: () => Promise.resolve({ needsAccess: 'https://signin.example.com' }),
-    });
-    expect(await connect(MARFA, deps)).toEqual({
-      kind: 'needs-access',
-      origin: 'https://signin.example.com',
-    });
-    expect(deps.launch).not.toHaveBeenCalled();
-  });
-
-  it('gives back the http access it was just given when Marfa answers at https', async () => {
-    const { deps } = flow({
-      begin: () => Promise.resolve({ needsAccess: MARFA }),
-    });
-    expect(await connect('http://marfa.example.com', deps)).toEqual({
-      kind: 'needs-access',
-      origin: MARFA,
-    });
-    expect(deps.removeAccess).toHaveBeenCalledWith('http://marfa.example.com');
-  });
-
-  it('gives back the http access it was just given when it connected at https', async () => {
-    const { deps } = flow();
-    expect(await connect('http://marfa.example.com', deps)).toEqual({
-      kind: 'connected',
-      status: CONNECTED,
-    });
-    expect(deps.removeAccess).toHaveBeenCalledWith('http://marfa.example.com');
-  });
-
-  it('keeps http access Chrome had already given when Marfa answers at https', async () => {
-    const { deps } = flow({
-      hadAccess: () => Promise.resolve(true),
-      begin: () => Promise.resolve({ needsAccess: MARFA }),
-    });
-    await connect('http://marfa.example.com', deps);
-    expect(deps.removeAccess).not.toHaveBeenCalled();
-  });
-
-  it('keeps the http access for a Marfa that answers at http', async () => {
-    const { deps } = flow({
-      finish: () => Promise.resolve({ ...CONNECTED, origin: 'http://marfa.example.com' }),
-    });
-    await connect('http://marfa.example.com', deps);
-    expect(deps.removeAccess).not.toHaveBeenCalled();
-  });
 });
 
-describe('signInAgain', () => {
-  it('approves again without asking Chrome for anything', async () => {
+describe.each([
+  { purpose: 'again' },
+  { purpose: 'more', types: ['user.reading'] },
+] satisfies Begin[])('signing in to the connected Marfa: %o', (begin) => {
+  it('asks Chrome for nothing at the address it holds', async () => {
     const { deps } = flow();
-    expect(await signInAgain(deps)).toEqual({ kind: 'connected', status: CONNECTED });
+    expect(await signIn(begin, deps)).toEqual({ kind: 'connected', status: CONNECTED });
+    expect(deps.begin).toHaveBeenCalledWith(begin);
     expect(deps.requestAccess).not.toHaveBeenCalled();
-    expect(deps.begin).toHaveBeenCalledWith({ purpose: 'again' });
+  });
+
+  it('asks Chrome for the address it moved to before it awaits anything', async () => {
+    const { deps, calls } = flow();
+    const outcome = signIn({ ...begin, origin: MOVED }, deps);
+    expect(calls).toEqual(['hadAccess', `requestAccess ${MOVED}`]);
+    expect(await outcome).toEqual({ kind: 'connected', status: CONNECTED });
+    expect(deps.begin).toHaveBeenCalledWith({ ...begin, origin: MOVED });
+  });
+
+  it('starts nothing at the address it moved to when the owner refuses access', async () => {
+    const { deps } = flow({ requestAccess: () => Promise.resolve(false) });
+    expect(await signIn({ ...begin, origin: MOVED }, deps)).toEqual({
+      kind: 'problem',
+      problem: { kind: 'access-refused', origin: MOVED },
+    });
+    expect(deps.begin).not.toHaveBeenCalled();
   });
 });
 
-describe('allowTypes', () => {
-  it('asks Marfa for the types with the client it holds', async () => {
-    const { deps } = flow();
-    expect(await allowTypes(['user.reading'], deps)).toEqual({
-      kind: 'connected',
-      status: CONNECTED,
-    });
-    expect(deps.begin).toHaveBeenCalledWith({ purpose: 'more', types: ['user.reading'] });
+describe('what a page says once a sign-in stopped', () => {
+  const canceled: Outcome = { kind: 'problem', problem: { kind: 'canceled' } };
+
+  it('names the address the Marfa signs in at and the button to click', () => {
+    expect(wordsAfter({ kind: 'needs-access', origin: MOVED }, 'Sign In Again')).toBe(
+      'Your Marfa signs in at new.example.com. Click Sign In Again to let Marfa for Chrome reach it.',
+    );
+  });
+
+  it('says the connection is as it was', () => {
+    expect(wordsAfter(canceled, 'Continue')).toBe('Connecting was canceled.');
+    expect(wordsAfter(canceled, 'Allow in Marfa', CONNECTED)).toBe(
+      'Connecting was canceled. You’re still connected to marfa.example.com.',
+    );
+    expect(wordsAfter(canceled, 'Sign In Again', { ...CONNECTED, state: 'lapsed' })).toBe(
+      'Connecting was canceled. You’re still signed out of marfa.example.com.',
+    );
   });
 });

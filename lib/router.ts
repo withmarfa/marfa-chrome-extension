@@ -15,7 +15,7 @@ export interface Sender {
 export interface FromTab {
   tabId: number;
   url: string;
-  /** Chrome's ID for the document, which stays the same as the page navigates in place and changes when another loads. */
+  /** Chrome's document ID, which stays through moves in place and changes when another loads. */
   document: string;
 }
 
@@ -29,7 +29,7 @@ export interface RouterDeps {
 
 /**
  * Content scripts get messages of their own, none of which signs in, disconnects or hands out a token: each is about
- * the highlights of the page the script is in. `AGENTS.md` says what a new one must hold to.
+ * highlights of the page the script is in or was shown. `AGENTS.md` says what a new one must hold to.
  */
 const FROM_CONTENT_SCRIPTS: ReadonlySet<string> = new Set([
   'page-highlights',

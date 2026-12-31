@@ -40,7 +40,7 @@ export type PageHighlights = { settings: OnPageSettings } & (
 
 /**
  * What a page asks the service worker, which holds the tokens and makes every request to Marfa. A content script
- * asks only for the highlights of the page it is in: `page-highlights` and the three after it.
+ * asks only about highlights of the page it is in or was shown: `page-highlights` and the three after it.
  */
 export type Request =
   | { kind: 'status' }

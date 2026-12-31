@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProblemError } from '../lib/problems';
 import { FIRST_SCOPES } from '../lib/scopes';
-import { Session, SignedOutError, type Begin, type SessionDeps } from '../lib/session';
+import { Session, SignedOutError, type Begin, type SessionDeps, type Status } from '../lib/session';
 import { fakeFetch, json, MARFA, MemoryArea, metadata } from './fakes';
 
 const MOVED = 'https://new.example.com';
@@ -236,7 +236,7 @@ describe('connecting', () => {
     expect(await session.status()).toEqual({ state: 'none', lastAddress: MARFA });
     await expect(session.accessToken()).rejects.toEqual(new SignedOutError(false));
     await connected(session);
-    expect(await session.accessToken()).toBe('marfa_at_1');
+    expect((await session.accessToken()).token).toBe('marfa_at_1');
   });
 
   it('refuses a redirect from an https address', async () => {
@@ -275,14 +275,14 @@ describe('the access token', () => {
   it('is used as it is while it is fresh', async () => {
     const session = await connected();
     vi.setSystemTime(Date.now() + HOUR - 120_000);
-    expect(await session.accessToken()).toBe('marfa_at_1');
+    expect((await session.accessToken()).token).toBe('marfa_at_1');
     expect(marfa.refreshes).toBe(0);
   });
 
   it('is refreshed in the last minute, and the new pair is saved', async () => {
     const session = await connected();
     vi.setSystemTime(Date.now() + HOUR - 30_000);
-    expect(await session.accessToken()).toBe('marfa_at_2');
+    expect((await session.accessToken()).token).toBe('marfa_at_2');
     expect(local.items.get('tokens')).toMatchObject({ refresh_token: marfa.refreshToken });
   });
 
@@ -299,7 +299,7 @@ describe('the access token', () => {
       pages.flatMap((page) => [page.accessToken(), page.accessToken()]),
     );
     expect(marfa.refreshes).toBe(1);
-    expect(new Set(tokens)).toEqual(new Set(['marfa_at_2']));
+    expect(new Set(tokens.map(({ token }) => token))).toEqual(new Set(['marfa_at_2']));
     expect((await pages[3]?.status())?.state).toBe('connected');
   });
 
@@ -321,7 +321,7 @@ describe('the access token', () => {
       new ProblemError({ kind: 'unreachable', origin: MARFA }),
     );
     expect((await session.status()).state).toBe('connected');
-    expect(await session.accessToken()).toBe('marfa_at_2');
+    expect((await session.accessToken()).token).toBe('marfa_at_2');
   });
 
   it('lapses when Marfa no longer knows the client', async () => {
@@ -477,7 +477,7 @@ describe('signing in again and asking for more', () => {
       state: 'connected',
       scope: FIRST_SCOPES.join(' '),
     });
-    expect(await session.accessToken()).toBe('marfa_at_1');
+    expect((await session.accessToken()).token).toBe('marfa_at_1');
   });
 });
 
@@ -515,6 +515,22 @@ describe.each([
       });
       expect(marfa.requests.filter((sent) => !sent.includes(MOVED))).toEqual([]);
       expect(givenBack).toEqual([MARFA]);
+    });
+
+    it('gets a request the old address refuses meanwhile, and the old one no new token', async () => {
+      const page = await opened(session, { ...request, origin: MOVED });
+      let finished: Promise<Status> | undefined;
+      const underWay = deps({
+        fetch: async (input, init) => {
+          const sent = new Request(input, init);
+          if (new URL(sent.url).origin === MOVED) return marfa.handle(sent);
+          await (finished ??= session.finish(approved(page.href)));
+          return json({ error: { code: 'unauthorized' } }, 401);
+        },
+      });
+      const { data } = await new Session(underWay).withMarfa((client) => client.GET('/profile'));
+      expect(data).toEqual({ username: 'mira' });
+      expect(await session.status()).toMatchObject({ state: 'connected', origin: MOVED });
     });
 
     it('keeps the old address’s access while all sites are allowed', async () => {
@@ -597,7 +613,7 @@ describe('disconnecting', () => {
       if (request.url.endsWith('/oauth/token')) disconnecting = session.disconnect();
       return marfa.handle(request);
     }).fetch;
-    expect(await new Session(deps({ fetch })).accessToken()).toBe('marfa_at_2');
+    expect((await new Session(deps({ fetch })).accessToken()).token).toBe('marfa_at_2');
     expect(await disconnecting).toBe(true);
     expect(marfa.revoked).toBe(true);
     expect(local.items.has('tokens')).toBe(false);

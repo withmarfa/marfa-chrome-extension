@@ -7,9 +7,10 @@ import { unknownTypesIn } from '../lib/types-used';
 export class MemoryArea implements Area {
   readonly items = new Map<string, unknown>();
 
-  get(key: string): Promise<Record<string, unknown>> {
+  get(key: string | string[]): Promise<Record<string, unknown>> {
+    const held = [key].flat().filter((one) => this.items.has(one));
     return Promise.resolve(
-      this.items.has(key) ? { [key]: structuredClone(this.items.get(key)) } : {},
+      Object.fromEntries(held.map((one) => [one, structuredClone(this.items.get(one))])),
     );
   }
 

@@ -20,7 +20,7 @@ import { FIRST_SCOPES, scopeList, scopeWithTypes } from './scopes';
 
 /** One storage area, as `chrome.storage.local` and `chrome.storage.session` offer it. */
 export interface Area {
-  get(key: string): Promise<Record<string, unknown>>;
+  get(key: string | string[]): Promise<Record<string, unknown>>;
   set(items: Record<string, unknown>): Promise<void>;
   remove(key: string | string[]): Promise<void>;
 }
@@ -64,6 +64,12 @@ export type Begin =
 
 /** The page to open, or the address this Marfa signs in at, which the owner has to allow first. */
 export type Began = { url: string } | { needsAccess: string };
+
+/** An access token, and the address of the Marfa that gave it, the only one it may be sent to. */
+export interface Access {
+  origin: string;
+  token: string;
+}
 
 interface Pending {
   purpose: Begin['purpose'];
@@ -243,17 +249,16 @@ export class Session {
   }
 
   /**
-   * A fresh access token. Callers in every context share one refresh: the lock spans reading, refreshing and
-   * saving, because Marfa ends the whole chain when a refresh token is used twice.
+   * A fresh access token, other than `refused`. Callers in every context share one refresh: the lock spans
+   * reading, refreshing and saving, because Marfa ends the whole chain when a refresh token is used twice.
    */
-  async accessToken(force: { replacing?: string } = {}): Promise<string> {
-    const fresh = await this.freshToken(force.replacing);
+  async accessToken(refused?: string): Promise<Access> {
+    const fresh = await this.freshToken(refused);
     if (fresh) return fresh;
     return this.deps.locks.request(LOCK, async () => {
-      const again = await this.freshToken(force.replacing);
+      const again = await this.freshToken(refused);
       if (again) return again;
-      const connection = await this.connection();
-      const tokens = await this.tokens();
+      const { connection, tokens } = await this.signedIn();
       if (connection?.status !== 'connected' || !tokens) {
         throw new SignedOutError(connection?.status === 'lapsed');
       }
@@ -273,33 +278,33 @@ export class Session {
         [TOKENS]: next,
         [CONNECTION]: { ...connection, scope: next.scope },
       });
-      return next.access_token;
+      return { origin: server.issuer, token: next.access_token };
     });
   }
 
   /**
    * Runs `use` with a client for the owner's Marfa. An answer of 401 to a token believed fresh refreshes it
-   * once and runs `use` again; Marfa's own 401 to the new token too lapses the sign-in.
+   * once and runs `use` again, at the new address if the owner has signed in at another one meanwhile; Marfa's
+   * own 401 to the new token too lapses the sign-in.
    */
   async withMarfa<T>(use: (marfa: MarfaClient) => Promise<{ response: Response } & T>): Promise<T> {
-    const connection = await this.connection();
-    if (connection?.status !== 'connected')
-      throw new SignedOutError(connection?.status === 'lapsed');
-    const client = (credential: string) =>
-      createClient({
-        baseUrl: connection.server.issuer,
-        credential,
-        fetch: (input) => this.deps.fetch(input),
-      });
-    const token = await this.accessToken();
-    const answer = await use(client(token));
+    const send = ({ origin, token }: Access) =>
+      use(
+        createClient({
+          baseUrl: origin,
+          credential: token,
+          fetch: (input) => this.deps.fetch(input),
+        }),
+      );
+    const access = await this.accessToken();
+    const answer = await send(access);
     if (answer.response.status !== 401) return answer;
-    const fresh = await this.accessToken({ replacing: token });
-    const again = await use(client(fresh));
+    const fresh = await this.accessToken(access.token);
+    const again = await send(fresh);
     if (again.response.status !== 401 || !again.response.headers.has(CONTRACT_HEADER)) return again;
     await this.deps.locks.request(LOCK, async () => {
       // Another context may have replaced the token meanwhile, and its answer is still to come.
-      if ((await this.tokens())?.access_token === fresh) await this.lapse();
+      if ((await this.signedIn()).tokens?.access_token === fresh.token) await this.lapse();
     });
     return again;
   }
@@ -324,8 +329,7 @@ export class Session {
    */
   async disconnect(options: { forgetAddress?: boolean } = {}): Promise<boolean> {
     return this.deps.locks.request(LOCK, async () => {
-      const connection = await this.connection();
-      const tokens = await this.tokens();
+      const { connection, tokens } = await this.signedIn();
       let confirmed = false;
       if (connection && tokens) {
         const { server, clientId } = connection;
@@ -345,10 +349,12 @@ export class Session {
     });
   }
 
-  private async freshToken(replacing?: string): Promise<string | null> {
-    const tokens = await this.tokens();
-    if (!tokens || tokens.access_token === replacing) return null;
-    return tokens.expires_at - EARLY_MS > Date.now() ? tokens.access_token : null;
+  private async freshToken(refused?: string): Promise<Access | null> {
+    const { connection, tokens } = await this.signedIn();
+    if (!connection || !tokens || tokens.access_token === refused) return null;
+    return tokens.expires_at - EARLY_MS > Date.now()
+      ? { origin: connection.server.issuer, token: tokens.access_token }
+      : null;
   }
 
   /** Called holding the lock. */
@@ -361,14 +367,18 @@ export class Session {
   }
 
   private async connection(): Promise<Connection | null> {
-    const stored = await this.deps.local.get(CONNECTION);
-    const connection = stored[CONNECTION] as Partial<Connection> | undefined;
-    // One stored without `server` can't be used, so the owner connects again.
-    return connection?.server ? (connection as Connection) : null;
+    return (await this.signedIn()).connection;
   }
 
-  private async tokens(): Promise<Tokens | null> {
-    const stored = await this.deps.local.get(TOKENS);
-    return (stored[TOKENS] as Tokens | undefined) ?? null;
+  /** Read at once, so that no token is taken for another address than its own while a sign-in ends. */
+  private async signedIn(): Promise<{ connection: Connection | null; tokens: Tokens | null }> {
+    const stored = await this.deps.local.get([CONNECTION, TOKENS]);
+    const connection = stored[CONNECTION] as Partial<Connection> | undefined;
+    const tokens = stored[TOKENS] as Tokens | undefined;
+    // A connection stored without `server` can't be used, so the owner connects again.
+    return {
+      connection: connection?.server ? (connection as Connection) : null,
+      tokens: tokens ?? null,
+    };
   }
 }

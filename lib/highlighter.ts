@@ -173,7 +173,7 @@ export class Highlighter {
   private readonly writes = new Map<string, Promise<void>>();
   /** What ends each request still unanswered. */
   private readonly unanswered = new Set<(error: Error) => void>();
-  /** Those of them there were as the page was last left. */
+  /** The ones unanswered as the page was last left. */
   private leftWith: ((error: Error) => void)[] = [];
   /** Highlights added here, with the first load that lists them: one sent before Marfa answered may not. */
   private readonly added = new Map<string, number>();

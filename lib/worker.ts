@@ -145,9 +145,7 @@ async function pageAt(
   selection = false,
 ): Promise<{ page: SavedPage; values: PageValues } | null> {
   const read = await readPage(tab.tabId, { article: false, selection });
-  // Access to the tab can have ended since its page was read, which says nothing of whether the page is saved.
-  if (!read.readable) throw new NotThisPageError();
-  if (pageOf(read.page.address) !== pageOf(tab.url)) return null;
+  if (!read.readable || pageOf(read.page.address) !== pageOf(tab.url)) return null;
   const canonical = URL.canParse(read.page.canonical ?? '')
     ? acceptCanonical(read.page.canonical, tab.url)
     : null;

@@ -10,7 +10,7 @@
 - a 429 and an HTML 403 from the token endpoint, which keep the sign-in, and Marfa's own `invalid_grant`, after a reused refresh token and after the approval is revoked, which lapses it;
 - Sign In Again, closing its window, and signing in again with the same client;
 - asking Marfa for one more type, Disconnect, and Change Address;
-- a Marfa that moved, connected at an old address this computer serves: Sign In Again names an old address that doesn't answer, names the new address, and keeps the connection as it was when access is refused or the window is closed; then it signs in there with the same client and gives back the old address's access, having asked the old address only where the Marfa signs in;
+- a Marfa that moved, connected at an old address this computer serves: Sign In Again names an old address that doesn't answer, names the new address, and keeps the connection as it was when access is refused or the window is closed; then it signs in there with the same client and gives back the access to every port of the old address's host, having asked the old address only where the Marfa signs in;
 - the host access left behind: turning off access to all sites asks for the Marfa's address again, and Disconnect and Change Address give back the address's access but keep access to all sites.
 
 `save.ts` connects the same way, then saves through the service worker, asking it as the popup and the right-click menu will. It serves a page and its images from this computer, and checks:

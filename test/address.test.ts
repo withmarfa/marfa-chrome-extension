@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { covers, parseAddress, shownAddress } from '../lib/address';
+import { accessToGiveBack, parseAddress, shownAddress } from '../lib/address';
 
 describe('parseAddress', () => {
   it.each([
@@ -36,14 +36,19 @@ describe('shownAddress', () => {
   });
 });
 
-describe('covers', () => {
+describe('accessToGiveBack', () => {
+  const HOST = 'https://marfa.example.com';
   it.each([
-    ['https://marfa.example.com', 'https://marfa.example.com', true],
-    ['https://marfa.example.com', 'https://marfa.example.com:8443', true],
-    ['https://marfa.example.com:8443', 'https://marfa.example.com', false],
-    ['http://marfa.example.com', 'https://marfa.example.com', false],
-    ['https://marfa.example.com', 'https://marfa.example.community', false],
-  ])('access to %s gives access to %s: %s', (origin, other, covered) => {
-    expect(covers(origin, other)).toBe(covered);
+    [HOST, null, HOST],
+    [`${HOST}:8443`, null, HOST],
+    [`${HOST}:8443`, 'https://new.example.com', HOST],
+    [HOST, 'https://marfa.example.community', HOST],
+    ['http://marfa.example.com:8600', HOST, 'http://marfa.example.com'],
+    [HOST, HOST, null],
+    [HOST, `${HOST}:8443`, null],
+    [`${HOST}:8443`, HOST, `${HOST}:8443`],
+    [`${HOST}:8443`, `${HOST}:9443`, `${HOST}:8443`],
+  ])('done with %s and keeping %s, it is %s', (origin, kept, given) => {
+    expect(accessToGiveBack(origin, kept)).toBe(given);
   });
 });

@@ -14,7 +14,7 @@ import {
   type SignInOptions,
   type Tokens,
 } from '@withmarfa/client';
-import { covers } from './address';
+import { accessToGiveBack } from './address';
 import { ProblemError } from './problems';
 import { FIRST_SCOPES, scopeList, scopeWithTypes } from './scopes';
 
@@ -237,13 +237,8 @@ export class Session {
       });
       return replaced;
     });
-    if (
-      previous &&
-      !covers(previous.server.issuer, server.issuer) &&
-      !(await this.deps.allSites())
-    ) {
-      await this.deps.removeAccess(previous.server.issuer);
-    }
+    const given = previous && accessToGiveBack(previous.server.issuer, server.issuer);
+    if (given && !(await this.deps.allSites())) await this.deps.removeAccess(given);
     if (purpose !== 'more') await this.loadUsername();
     return this.status();
   }

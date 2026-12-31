@@ -599,7 +599,9 @@ try {
   const newHost = new URL(MARFA).host;
   const oldHost = new URL(old.origin).host;
   const oldPattern = `${old.origin}/*`;
-  context = await grantedThenOptional(join(root, 'moved'), [marfaPattern, oldPattern]);
+  // Left by a move from the old host without a port, whose access covered the port too.
+  const everyPort = 'http://127.0.0.1/*';
+  context = await grantedThenOptional(join(root, 'moved'), [marfaPattern, oldPattern, everyPort]);
   await (await connectIn(context)).close();
   worker = await workerOf(context);
   state = await stored(worker);
@@ -674,8 +676,8 @@ try {
   );
   const afterSignIn = await activeOrigins(signIn);
   check(
-    'and gives back the old address’s access',
-    afterSignIn.includes(marfaPattern) && !afterSignIn.includes(oldPattern),
+    'and gives back the access to every port of the old address’s host',
+    JSON.stringify(afterSignIn) === JSON.stringify([marfaPattern]),
     JSON.stringify(afterSignIn),
   );
   check(

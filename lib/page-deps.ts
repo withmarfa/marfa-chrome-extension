@@ -1,5 +1,5 @@
 import { browser } from 'wxt/browser';
-import { covers, originPattern } from './address';
+import { accessToGiveBack, originPattern } from './address';
 import type { FlowDeps } from './connect-flow';
 import { ask } from './messages';
 
@@ -16,7 +16,8 @@ export const pageDeps: FlowDeps = {
   requestAccess: (origin) => browser.permissions.request({ origins: [originPattern(origin)] }),
   removeAccess: async (origin) => {
     const status = await ask({ kind: 'status' });
-    if (status.state === 'none' || !covers(origin, status.origin)) await removeAccess(origin);
+    const given = accessToGiveBack(origin, status.state === 'none' ? null : status.origin);
+    if (given !== null) await removeAccess(given);
   },
   begin: (begin) => ask({ kind: 'begin', begin }),
   launch: async (url) => {

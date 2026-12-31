@@ -62,6 +62,11 @@ export async function connect(text: string, deps: FlowDeps): Promise<Outcome> {
   return signIn({ purpose: 'connect', origin: parsed.origin }, deps);
 }
 
+/** Whether the connection is still the one it was `before`, so that an address its Marfa named still counts. */
+export function sameConnection(before: Status, now: Status): boolean {
+  return before.state !== 'none' && now.state !== 'none' && before.origin === now.origin;
+}
+
 /** What a page says once the sign-in that `button` starts has stopped: why, and that `kept` is as it was. */
 export function wordsAfter(
   outcome: Exclude<Outcome, { kind: 'connected' }>,
@@ -69,7 +74,8 @@ export function wordsAfter(
   kept?: Status,
 ): string {
   if (outcome.kind === 'needs-access') {
-    return `Your Marfa signs in at ${shownAddress(outcome.origin)}. Click ${button} to let Marfa for Chrome reach it.`;
+    const next = kept?.state === 'lapsed' ? 'Sign In Again' : button;
+    return `Your Marfa signs in at ${shownAddress(outcome.origin)}. Click ${next} to let Marfa for Chrome reach it.`;
   }
   const words = wordsFor(outcome.problem);
   if (kept === undefined || kept.state === 'none') return words;

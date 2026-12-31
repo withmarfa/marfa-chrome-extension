@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { connect, signIn, wordsAfter, type FlowDeps, type Outcome } from '../lib/connect-flow';
+import {
+  connect,
+  sameConnection,
+  signIn,
+  wordsAfter,
+  type FlowDeps,
+  type Outcome,
+} from '../lib/connect-flow';
 import { ProblemError } from '../lib/problems';
 import type { Begin, Status } from '../lib/session';
 
@@ -130,6 +137,14 @@ describe('what a page says once a sign-in stopped', () => {
     );
   });
 
+  it('names Sign In Again once the sign-in has lapsed, as Allow in Marfa is gone then', () => {
+    const moved: Outcome = { kind: 'needs-access', origin: MOVED };
+    expect(wordsAfter(moved, 'Allow in Marfa', CONNECTED)).toContain('Click Allow in Marfa to');
+    expect(wordsAfter(moved, 'Allow in Marfa', { ...CONNECTED, state: 'lapsed' })).toBe(
+      'Your Marfa signs in at new.example.com. Click Sign In Again to let Marfa for Chrome reach it.',
+    );
+  });
+
   it('says the connection is as it was', () => {
     expect(wordsAfter(canceled, 'Continue')).toBe('Connecting was canceled.');
     expect(wordsAfter(canceled, 'Allow in Marfa', CONNECTED)).toBe(
@@ -138,5 +153,19 @@ describe('what a page says once a sign-in stopped', () => {
     expect(wordsAfter(canceled, 'Sign In Again', { ...CONNECTED, state: 'lapsed' })).toBe(
       'Connecting was canceled. You’re still signed out of marfa.example.com.',
     );
+  });
+});
+
+describe('whether an address named for a connection still counts', () => {
+  const none: Status = { state: 'none', lastAddress: MARFA };
+
+  it.each<[string, Status, Status, boolean]>([
+    ['the connection stands', CONNECTED, CONNECTED, true],
+    ['its sign-in lapses', CONNECTED, { ...CONNECTED, state: 'lapsed' }, true],
+    ['another Marfa is connected', CONNECTED, { ...CONNECTED, origin: MOVED }, false],
+    ['it is disconnected', CONNECTED, none, false],
+    ['a Marfa is connected after that', none, CONNECTED, false],
+  ])('when %s', (_name, before, now, same) => {
+    expect(sameConnection(before, now)).toBe(same);
   });
 });

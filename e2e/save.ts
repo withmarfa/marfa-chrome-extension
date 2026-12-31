@@ -312,7 +312,11 @@ try {
   await bin();
   const inBin = await value(pages, { kind: 'lookup', tabId, page: address });
   check('Move to Bin puts the page in the Bin', inBin.state === 'binned');
-  check('Move to Bin sent again, as after a lost answer, is done', (await bin()) === 0);
+  const binnedAgain = await bin();
+  check(
+    'Move to Bin sent again, as after a lost answer, is done',
+    binnedAgain.highlights === 0 && binnedAgain.others === 0,
+  );
   await restore();
   check(
     'Restore sent again, as after a lost answer, is done',

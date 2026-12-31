@@ -11,6 +11,7 @@ import { onHighlightCommand, onMenuClick, type MenuClickDeps } from '../lib/menu
 import { fetchInPage, fetchPageResource, mayFetchInPage } from '../lib/page-fetch';
 import { canReadPage, readPage } from '../lib/page-read';
 import type { ToHighlighter } from '../lib/messages';
+import { ALL_SITES, removeAccess } from '../lib/page-deps';
 import { drawPill, findTarget } from '../lib/pill';
 import {
   HIGHLIGHTER_ID,
@@ -27,8 +28,6 @@ import { uuidv7 } from '../lib/uuid';
 import { answerer, iconFor } from '../lib/worker';
 import { WrittenText } from '../lib/written';
 
-const ALL_SITES = { origins: ['<all_urls>'] };
-
 export default defineBackground(() => {
   // Content scripts can read `storage.local` and `storage.sync` unless told otherwise; Chrome keeps the level across
   // restarts. `storage.session` is closed to them already.
@@ -42,9 +41,9 @@ export default defineBackground(() => {
     local: browser.storage.local,
     pending: browser.storage.session,
     locks: navigator.locks,
-    now: () => Date.now(),
     redirectUri: browser.identity.getRedirectURL(),
-    hasAccess: (origin) => browser.permissions.contains({ origins: [originPattern(origin)] }),
+    allSites: () => browser.permissions.contains(ALL_SITES),
+    removeAccess,
   });
   const sync = browser.storage.sync;
   const features: Features = new Map();

@@ -142,6 +142,54 @@ export async function grantedThenOptional(
   return context;
 }
 
+/**
+ * A Marfa's old address on this computer. It passes on each request without its token or body, so Marfa names
+ * the address it signs in at now and refuses the rest, as it does once a move ends the tokens. `asked` holds
+ * each request.
+ */
+export async function oldAddress(): Promise<{ server: Server; origin: string; asked: string[] }> {
+  const asked: string[] = [];
+  const server = await listen((request, response) => {
+    const { method = '', url = '' } = request;
+    asked.push(`${method} ${url}`);
+    void fetch(`${MARFA}${url}`, { method }).then(async (answer) => {
+      const contract = answer.headers.get('X-Marfa-Contract') ?? '';
+      response
+        .writeHead(answer.status, {
+          'Content-Type': 'application/json',
+          'X-Marfa-Contract': contract,
+        })
+        .end(await answer.text());
+    });
+  });
+  return { server, origin: `http://127.0.0.1:${String(portOf(server))}`, asked };
+}
+
+/** Makes the connection one that was made at `origin`, before the Marfa moved to its address now. */
+export async function connectedAt(
+  worker: Worker,
+  origin: string,
+  status: 'connected' | 'lapsed',
+): Promise<void> {
+  await worker.evaluate(
+    async ({ origin, status }) => {
+      const { connection } = await chrome.storage.local.get<{
+        connection: { server: Record<string, unknown> & { issuer: string } };
+      }>('connection');
+      const { server } = connection;
+      const moved = Object.entries(server).map(([name, value]) => [
+        name,
+        typeof value === 'string' ? value.replace(server.issuer, origin) : value,
+      ]);
+      await chrome.storage.local.set({
+        connection: { ...connection, server: Object.fromEntries(moved) as object, status },
+      });
+      if (status === 'lapsed') await chrome.storage.local.remove('tokens');
+    },
+    { origin, status },
+  );
+}
+
 export async function workerOf(context: BrowserContext): Promise<Worker> {
   return context.serviceWorkers()[0] ?? context.waitForEvent('serviceworker');
 }
@@ -206,11 +254,11 @@ export async function value<R extends Request>(
 export async function itemOf(worker: Worker, id: string): Promise<Item> {
   return worker.evaluate(
     async ({ marfa, id }) => {
-      const { tokens } = await chrome.storage.local.get<{ tokens: { accessToken: string } }>(
+      const { tokens } = await chrome.storage.local.get<{ tokens: { access_token: string } }>(
         'tokens',
       );
       const response = await fetch(`${marfa}/items/${id}?state=any`, {
-        headers: { Authorization: `Bearer ${tokens.accessToken}` },
+        headers: { Authorization: `Bearer ${tokens.access_token}` },
       });
       return ((await response.json()) as { item: Item }).item;
     },

@@ -1,9 +1,8 @@
 import { browser } from 'wxt/browser';
 import { shownAddress } from '../../lib/address';
-import { connect, signInAgain, type Outcome } from '../../lib/connect-flow';
+import { connect, signIn, wordsAfter, type Outcome } from '../../lib/connect-flow';
 import { ask } from '../../lib/messages';
 import { actionShortcut, ALL_SITES, pageDeps } from '../../lib/page-deps';
-import { wordsFor, type Problem } from '../../lib/problems';
 import type { Status } from '../../lib/session';
 import { find } from '../../lib/dom';
 
@@ -19,19 +18,15 @@ const againProblem = find(document, '#again-problem', HTMLElement);
 const button = (view: HTMLElement, action: string) =>
   find(view, `[data-action="${action}"]`, HTMLButtonElement);
 
-let issuerToAllow: string | null = null;
+/** Where the owner's Marfa said it signs in, for the next click to ask Chrome for. */
+let movedTo: string | undefined;
+let lapsed: Status | undefined;
 let drawn = false;
 
 function show(view: keyof typeof views): void {
   for (const [name, element] of Object.entries(views)) element.hidden = name !== view;
   if (drawn) find(views[view], 'h1', HTMLElement).focus();
   drawn = true;
-}
-
-function showProblem(line: HTMLElement, problem: Problem | null): void {
-  line.textContent = problem ? wordsFor(problem) : '';
-  const aboutField = problem?.kind === 'empty' || problem?.kind === 'invalid';
-  if (line === connectProblem) address.setAttribute('aria-invalid', String(aboutField));
 }
 
 async function renderConnected(status: Status & { state: 'connected' }): Promise<void> {
@@ -63,6 +58,7 @@ async function renderAllSites(): Promise<void> {
 function render(status: Status): Promise<void> | void {
   if (status.state === 'connected') return renderConnected(status);
   if (status.state === 'lapsed') {
+    lapsed = status;
     find(views.again, '[data-host]', HTMLElement).textContent = shownAddress(status.origin);
     show('again');
     return;
@@ -72,16 +68,15 @@ function render(status: Status): Promise<void> | void {
   address.focus();
 }
 
-async function settle(outcome: Outcome, line: HTMLElement): Promise<void> {
-  if (outcome.kind === 'connected') {
-    issuerToAllow = null;
-    await render(outcome.status);
-  } else if (outcome.kind === 'needs-access') {
-    issuerToAllow = outcome.origin;
-    line.textContent = `Your Marfa signs in at ${shownAddress(outcome.origin)}. Click Continue to allow Marfa for Chrome to reach it.`;
-  } else {
-    showProblem(line, outcome.problem);
-  }
+async function settle(
+  outcome: Outcome,
+  line: HTMLElement,
+  button: string,
+  kept?: Status,
+): Promise<void> {
+  movedTo = outcome.kind === 'needs-access' ? outcome.origin : undefined;
+  if (outcome.kind === 'connected') await render(outcome.status);
+  else line.textContent = wordsAfter(outcome, button, kept);
 }
 
 async function busy(control: HTMLButtonElement, work: () => Promise<void>): Promise<void> {
@@ -99,25 +94,31 @@ form.addEventListener('submit', (event) => {
   if (submit.disabled) return;
   connectProblem.textContent = '';
   // Started before anything is awaited: Chrome asks for the address only during the click.
-  const outcome = connect(issuerToAllow ?? address.value, pageDeps);
+  const connecting = connect(movedTo ?? address.value, pageDeps);
   void busy(submit, async () => {
-    await settle(await outcome, connectProblem);
+    const outcome = await connecting;
+    const problem = outcome.kind === 'problem' ? outcome.problem.kind : null;
+    address.setAttribute('aria-invalid', String(problem === 'empty' || problem === 'invalid'));
+    await settle(outcome, connectProblem, 'Continue');
   });
 });
 
 address.addEventListener('input', () => {
-  issuerToAllow = null;
-  if (address.getAttribute('aria-invalid') === 'true') showProblem(connectProblem, null);
+  movedTo = undefined;
+  connectProblem.textContent = '';
+  address.setAttribute('aria-invalid', 'false');
 });
 
 button(views.again, 'again').addEventListener('click', (event) => {
   againProblem.textContent = '';
+  const signingIn = signIn({ purpose: 'again', origin: movedTo }, pageDeps);
   void busy(event.currentTarget as HTMLButtonElement, async () => {
-    await settle(await signInAgain(pageDeps), againProblem);
+    await settle(await signingIn, againProblem, 'Sign In Again', lapsed);
   });
 });
 
 button(views.again, 'another').addEventListener('click', () => {
+  movedTo = undefined;
   address.value = '';
   show('connect');
   address.focus();

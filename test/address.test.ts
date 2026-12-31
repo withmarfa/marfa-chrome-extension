@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseAddress, shownAddress } from '../lib/address';
+import { accessToGiveBack, parseAddress, shownAddress } from '../lib/address';
 
 describe('parseAddress', () => {
   it.each([
@@ -33,5 +33,22 @@ describe('shownAddress', () => {
     expect(shownAddress('https://marfa.example.com')).toBe('marfa.example.com');
     expect(shownAddress('http://localhost:8600')).toBe('localhost:8600');
     expect(shownAddress('http://192.168.1.20:8600')).toBe('http://192.168.1.20:8600');
+  });
+});
+
+describe('accessToGiveBack', () => {
+  const HOST = 'https://marfa.example.com';
+  it.each([
+    [HOST, null, HOST],
+    [`${HOST}:8443`, null, HOST],
+    [`${HOST}:8443`, 'https://new.example.com', HOST],
+    [HOST, 'https://marfa.example.community', HOST],
+    ['http://marfa.example.com:8600', HOST, 'http://marfa.example.com'],
+    [HOST, HOST, null],
+    [HOST, `${HOST}:8443`, null],
+    [`${HOST}:8443`, HOST, `${HOST}:8443`],
+    [`${HOST}:8443`, `${HOST}:9443`, `${HOST}:8443`],
+  ])('done with %s and keeping %s, it is %s', (origin, kept, given) => {
+    expect(accessToGiveBack(origin, kept)).toBe(given);
   });
 });

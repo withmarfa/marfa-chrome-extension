@@ -60,7 +60,7 @@ If the old address no longer answers, open Settings and click **Change Addressâ€
 
 ### What the extension asks your Marfa for
 
-Marfa for Chrome asks to save bookmarks, articles, highlights and images, to read your collections, to link items to collections and highlights to their pages, to read your username, and to stay signed in. To save another type, the extension asks your Marfa again, and your Marfa shows you what is added.
+Marfa for Chrome asks to save bookmarks, articles, highlights and images, to read and make collections, to link items to collections and highlights to their pages, to read your username, and to stay signed in. To save another type, the extension asks your Marfa again, and your Marfa shows you what is added.
 
 ## Choose how items are saved
 

@@ -30,6 +30,8 @@ interface Inside {
   offerBar(): void;
   openCard(id: string, line: DOMRect, x: number, focusNote: boolean): void;
   closeCard(): void;
+  pageHidden(): void;
+  pageShown(event: Pick<PageTransitionEvent, 'persisted'>): void;
 }
 
 interface Waiting {
@@ -446,6 +448,55 @@ describe('a write that lands or fails once its card has closed', () => {
     page.highlighter.stop();
     await answer('change-highlight', { version: 5, type: 'core.highlight' });
     expect(sent('page-highlights')).toEqual([]);
+  });
+});
+
+describe('back from Chrome’s back/forward cache, which drops the answers a page waits for', () => {
+  const back = async ({ inside }: { inside: Inside }, persisted = true) => {
+    inside.pageHidden();
+    // Chrome fires this before `pageshow`.
+    document.dispatchEvent(new Event('visibilitychange'));
+    inside.pageShown({ persisted });
+    await vi.advanceTimersByTimeAsync(0);
+  };
+  const noteOn = async ({ inside }: { inside: Inside }, note: string) => {
+    cardFor(inside, 'h1').note(note);
+    inside.closeCard();
+    await vi.advanceTimersByTimeAsync(0);
+  };
+
+  it('speaks of the note left unanswered and sends the next note', async () => {
+    const page = await started([highlight('h1', PAPERWORK)]);
+    await noteOn(page, 'Read by the sea');
+    await back(page);
+    expect(said).toEqual([
+      ['The highlight’s note may not have been saved', 'Your Marfa didn’t answer.'],
+    ]);
+    expect(sent('change-highlight')).toHaveLength(1);
+    await noteOn(page, 'Read on the train');
+    expect(sent('change-highlight').at(-1)).toEqual({
+      kind: 'change-highlight',
+      id: 'h1',
+      change: { field: 'note', note: 'Read on the train' },
+    });
+  });
+
+  it('keeps the read of the highlights that being shown again starts', async () => {
+    const page = await started();
+    await vi.advanceTimersByTimeAsync(31_000);
+    await back(page);
+    const highlights = [highlight('h1', PAPERWORK)];
+    await answer('page-highlights', { settings: settings(), saved: true, highlights });
+    expect(painted()).toBe(1);
+  });
+
+  it('does nothing on a page not from the cache, or for an event the page made', async () => {
+    const page = await started([highlight('h1', PAPERWORK)]);
+    await noteOn(page, 'Read by the sea');
+    await back(page, false);
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(said).toEqual([]);
   });
 });
 

@@ -916,6 +916,68 @@ try {
   );
   await one.page.close();
 
+  // Left through a link to another saved page with a note Marfa hasn't answered, the page never gets the answer.
+  const leaving = await tabOf(context, worker, '/spa/two');
+  const onTwo = (await highlightsOf(opener, twoSaved.id))[0]?.id ?? '';
+  const noteOnTwo = async (words: string) => {
+    await clickWords(leaving.page, SPA['/spa/two']);
+    await waitPart(leaving.page, CARD);
+    await press(leaving.page, NOTE);
+    await leaving.page.keyboard.press('ControlOrMeta+A');
+    await leaving.page.keyboard.type(words);
+  };
+  const reaches = (words: string) =>
+    until(
+      async () => (await itemOf(worker, onTwo)).properties.note,
+      (note) => note === words,
+      5_000,
+    );
+  await until(
+    () => paints(leaving.page),
+    (all) => painted(all, 'yellow', SPA['/spa/two']),
+  );
+  await leaving.page.evaluate(() => {
+    addEventListener('pageshow', (event) => {
+      document.title = `cached: ${String(event.persisted)}`;
+    });
+    const link = Object.assign(document.createElement('a'), { id: 'away', href: '/article' });
+    link.textContent = 'Away';
+    document.querySelector('nav')?.append(link);
+  });
+  await cutOff(worker, 'answers');
+  await noteOnTwo('Left by a link');
+  const follow = async () => {
+    await leaving.page.click('#away');
+    await leaving.page.waitForURL(`${SITE}/article`);
+  };
+  await follow();
+  await until(
+    () => paints(leaving.page),
+    (all) => Object.values(all).flat().length > 0,
+  );
+  const reached = await reaches('Left by a link');
+  await cutOff(worker, 'none');
+  await leaving.page.evaluate(() => {
+    history.back();
+  });
+  const cached = await until(
+    () => leaving.page.title(),
+    (each) => each.startsWith('cached'),
+  );
+  const saidBack = await readPill(leaving.page);
+  await clearPill(leaving.page);
+  await noteOnTwo('Written after Back');
+  await follow();
+  const next = await reaches('Written after Back');
+  check(
+    'a note unanswered as a link left the page: after Back the page says so, and the next, typed just before the link, saves',
+    cached === 'cached: true' &&
+      saidBack === 'The highlight’s note may not have been saved / Your Marfa didn’t answer.' &&
+      next === 'Written after Back',
+    JSON.stringify({ cached, reached, saidBack, next }),
+  );
+  await leaving.page.close();
+
   // The settings reach the open tab.
   await article.page.bringToFront();
   await setHighlights(worker, { showOnPages: false });

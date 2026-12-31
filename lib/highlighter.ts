@@ -171,6 +171,10 @@ export class Highlighter {
   private readAgainUntil = 0;
   private readAs: string | null = null;
   private readonly writes = new Map<string, Promise<void>>();
+  /** What ends each request still unanswered. */
+  private readonly unanswered = new Set<(error: Error) => void>();
+  /** The ones unanswered as the page was last left. */
+  private leftWith: ((error: Error) => void)[] = [];
   /** Highlights added here, with the first load that lists them: one sent before Marfa answered may not. */
   private readonly added = new Map<string, number>();
   /**
@@ -260,6 +264,26 @@ export class Highlighter {
     else this.loadedAt = 0;
   }
 
+  private ask<R extends Request>(request: R): Promise<Answers[R['kind']]> {
+    const { promise: ended, reject: end } = Promise.withResolvers<never>();
+    this.unanswered.add(end);
+    return Promise.race([this.deps.ask(request), ended]).finally(() => this.unanswered.delete(end));
+  }
+
+  private pageHidden(): void {
+    this.leftWith = [...this.unanswered];
+  }
+
+  /**
+   * Chrome never settles a message still unanswered when its page goes into the back/forward cache. A write isn't
+   * sent again: the owner may have changed the highlight in another document since. Chrome fires `visibilitychange`
+   * first, so a read it started is under way by now.
+   */
+  private pageShown({ persisted }: Pick<PageTransitionEvent, 'persisted'>): void {
+    if (!persisted) return;
+    for (const end of this.leftWith) end(new Error('No answer'));
+  }
+
   private async load(): Promise<void> {
     if (!this.deps.alive()) {
       this.stop();
@@ -271,7 +295,7 @@ export class Highlighter {
     const changes = this.settingsChanges;
     let answer: Answers['page-highlights'];
     try {
-      answer = await this.deps.ask({ kind: 'page-highlights' });
+      answer = await this.ask({ kind: 'page-highlights' });
     } catch {
       return;
     }
@@ -495,6 +519,12 @@ export class Highlighter {
     on('resize', () => {
       this.schedule();
     });
+    on('pagehide', () => {
+      this.pageHidden();
+    });
+    on('pageshow', (event) => {
+      this.pageShown(event);
+    });
     const selectionChanged = () => {
       if (this.ui.barChoosing && doc.getSelection()?.isCollapsed !== false) this.hideBar();
     };
@@ -594,7 +624,7 @@ export class Highlighter {
     await this.inTurn(id, async () => {
       let answered: Highlight;
       try {
-        answered = await this.deps.ask({
+        answered = await this.ask({
           kind: 'add-highlight',
           highlight: { id, quote, text: quote.exact, color },
         });
@@ -717,7 +747,7 @@ export class Highlighter {
     return this.inTurn(id, async () => {
       const known = this.painter.get(id)?.version ?? before?.version;
       try {
-        const edited = await this.deps.ask({ kind: 'change-highlight', id, change });
+        const edited = await this.ask({ kind: 'change-highlight', id, change });
         this.painter.update(id, {
           version: edited.version,
           ...(change.field === 'color' ? { color: change.color } : { note: change.note }),
@@ -739,7 +769,7 @@ export class Highlighter {
   private async catchUp(id: string): Promise<void> {
     // The page may have moved in place since, and in Incognito the next one is never looked up unasked.
     if (this.painter.get(id) === undefined) return;
-    const answer = await this.deps.ask({ kind: 'page-highlights' }).catch(() => null);
+    const answer = await this.ask({ kind: 'page-highlights' }).catch(() => null);
     const fresh =
       answer?.saved === true ? answer.highlights.find((each) => each.id === id) : undefined;
     if (fresh === undefined) return;
@@ -754,7 +784,7 @@ export class Highlighter {
   private remove(id: string): Promise<void> {
     return this.inTurn(id, async () => {
       try {
-        await this.deps.ask({ kind: 'delete-highlight', id });
+        await this.ask({ kind: 'delete-highlight', id });
       } catch (error) {
         if (!isGone(error)) {
           this.failed(id, 'delete', error, () => void this.remove(id));

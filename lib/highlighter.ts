@@ -300,11 +300,19 @@ export class Highlighter {
       return;
     }
     if (generation !== this.generation) return;
+    // Chrome tells the worker of a move in place only in a tab it can read.
+    const moved = address !== this.address;
     this.address = address;
     this.loadedAt = this.deps.now();
     this.saved = answer.saved;
     if (answer.saved) for (const { id } of answer.highlights) this.gone.delete(id);
     if (changes === this.settingsChanges) this.useSettings(answer.settings);
+    if (!answer.saved && this.ui.barChoosing) this.ui.hideBar();
+    // Without the bar, which couldn't save: only a change to a highlight already shown works without the page.
+    if (!answer.saved && answer.unreadable === true && !moved) {
+      this.afterPaint();
+      return;
+    }
     this.budget.reset();
     this.painter.show(
       answer.saved
@@ -312,7 +320,6 @@ export class Highlighter {
         : [],
     );
     for (const [id, listedFrom] of this.added) if (listedFrom <= generation) this.added.delete(id);
-    if (!answer.saved && this.ui.barChoosing) this.ui.hideBar();
     const open = this.ui.cardOpen;
     const fresh = open === null ? undefined : this.painter.get(open);
     if (fresh === undefined) {

@@ -523,9 +523,9 @@ describe.each([
         origin: MOVED,
         username: 'mira',
       });
-      expect(
-        marfa.requests.filter((sent) => !new URL(sent.split(' ')[1]!).href.startsWith(`${MOVED}/`)),
-      ).toEqual([]);
+      expect(marfa.requests.filter((sent) => !sent.split(' ')[1]?.startsWith(`${MOVED}/`))).toEqual(
+        [],
+      );
       expect(givenBack).toEqual([MARFA]);
     });
 

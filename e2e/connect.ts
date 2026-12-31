@@ -1,8 +1,8 @@
 // Connects the built extension to a real Marfa in Chromium, and checks signing in, a restart, a refresh shared
 // by several pages, asking for one more type, a lapsed sign-in, Disconnect, the access left when access to all
-// sites turns off, a Marfa that moved, and the problems the Connect page names. Run `pnpm build`, then `pnpm test:e2e` with
-// MARFA_E2E_URL, MARFA_E2E_USERNAME and MARFA_E2E_PASSWORD set for a throwaway Marfa whose owner signs in with
-// a password (e2e/README.md).
+// sites turns off, a Marfa that moved, and the problems the Connect page names. Run `pnpm build`, then
+// `pnpm test:e2e` with MARFA_E2E_URL, MARFA_E2E_USERNAME and MARFA_E2E_PASSWORD set for a throwaway Marfa whose
+// owner signs in with a password (e2e/README.md).
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
